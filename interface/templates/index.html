@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html class="dark" lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>PAP AI SYSTEM</title>
+
+<!-- Tailwind -->
+<script src="https://cdn.tailwindcss.com?plugins=forms,typography"></script>
+
+<!-- Fonts -->
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;600;700&family=JetBrains+Mono&display=swap" rel="stylesheet"/>
+
+<!-- Icons -->
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined" rel="stylesheet"/>
+
+<!-- Chart.js -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<script>
+tailwind.config = {
+  darkMode: "class",
+  theme: {
+    extend: {
+      colors: {
+        primary: "#00f5d4",
+        bgdark: "#050b16",
+        card: "#0d1526"
+      },
+      fontFamily: {
+        display: ["Space Grotesk"],
+        mono: ["JetBrains Mono"]
+      }
+    }
+  }
+};
+</script>
+</head>
+
+<body class="bg-bgdark text-white font-display min-h-screen flex flex-col">
+
+<!-- HEADER -->
+<header class="flex justify-between items-center px-6 py-4 border-b border-primary/20">
+  <h1 class="text-xl font-bold text-primary">PAP AI SYSTEM</h1>
+  <div class="flex gap-2">
+    <button onclick="setLang('es')" class="px-3 py-1 rounded bg-primary text-black text-xs font-bold">ES</button>
+    <button onclick="setLang('pt')" class="px-3 py-1 rounded bg-card text-xs">PT</button>
+  </div>
+</header>
+
+<!-- MAIN -->
+<main class="flex-1 p-6 space-y-6">
+
+<!-- IMAGE SCAN -->
+<section class="bg-card rounded-xl p-4 border border-primary/20">
+  <label class="cursor-pointer flex flex-col items-center gap-3">
+    <span class="material-symbols-outlined text-primary text-4xl">add_a_photo</span>
+    <span class="text-primary font-bold text-sm">Click to scan image</span>
+    <input type="file" id="imageInput" class="hidden" onchange="scanImage()">
+  </label>
+</section>
+
+<!-- TOP 3 + GRAPH -->
+<section class="bg-card rounded-xl p-4 border border-primary/20">
+  <h2 class="text-xs uppercase text-primary tracking-widest mb-3">Detection Analysis</h2>
+
+  <div id="top3" class="space-y-2 text-sm font-mono"></div>
+
+  <canvas id="chart" class="mt-4"></canvas>
+</section>
+
+<!-- CHAT -->
+<section class="flex flex-col gap-4">
+  <div id="chatBox" class="flex flex-col gap-3 bg-card p-4 rounded-xl border border-primary/20 h-64 overflow-y-auto"></div>
+
+  <div class="flex gap-2">
+    <input id="chatInput" class="flex-1 rounded-lg bg-black/40 p-3 text-sm"
+           placeholder="Ask AI anything..." />
+    <button onclick="sendMessage()" class="bg-primary text-black px-4 rounded-lg font-bold">
+      Send
+    </button>
+  </div>
+</section>
+
+</main>
+
+<!-- JS -->
+<script src="/static/js/app.js"></script>
+</body>
+</html>

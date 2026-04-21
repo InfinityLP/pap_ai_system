@@ -1,0 +1,52 @@
+# Entorno virtual
+venv/
+.venv/
+env/
+
+# Python cache
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.pyc
+
+# Distribución / empaquetado
+build/
+dist/
+*.egg-info/
+*.egg
+
+# Logs y bases de datos locales
+*.log
+*.sqlite3
+*.db
+
+# Variables de entorno
+.env
+.env.local
+
+# Archivos de sistema
+.DS_Store
+Thumbs.db
+
+# IDEs
+.vscode/
+.idea/
+*.suo
+*.user
+
+# Modelos grandes / datasets locales (demasiado pesados para GitHub)
+datasets/
+data/
+
+# Archivos de modelos pesados
+*.pt
+*.pth
+*.pkl
+*.bin
+*.h5
+*.onnx
+*.safetensors
+
+# Jupyter Notebooks checkpoints
+.ipynb_checkpoints/
