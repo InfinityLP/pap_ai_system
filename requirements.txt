@@ -1,0 +1,11 @@
+customtkinter
+pillow
+opencv-python
+fpdf2
+duckduckgo-search
+torch
+torchvision
+deep-translator
+ultralytics
+transformers
+wikipedia

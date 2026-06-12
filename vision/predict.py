@@ -1,42 +1,260 @@
+"""
+AetherFlora AI - Vision Module v4.0
+YOLOv8 Nano for detection + EfficientNet_B0 for high-precision classification.
+Handles multiple fruits and exotic classes locally.
+"""
 import torch
 import os
+import cv2
+import numpy as np
 from torchvision import transforms, models
 from PIL import Image
+from core.system_state import SYSTEM_STATE
+
+try:
+    from ultralytics import YOLO
+except ImportError:
+    YOLO = None
 
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 BASE_DIR = os.path.dirname(__file__)
-MODEL_PATH = os.path.join(BASE_DIR, "checkpoint.pth")
 
-transform = transforms.Compose([
-    transforms.Resize((224,224)),
-    transforms.ToTensor(),
-    transforms.Normalize([0.485,0.456,0.406],[0.229,0.224,0.225])
-])
+# For generic classification fallback
+transform = transforms.Compose(
+    [
+        transforms.Resize((224, 224)),
+        transforms.ToTensor(),
+        transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225]),
+    ]
+)
+
+LABEL_NORMALIZE = {
+    "granny smith": "apple",
+    "banana": "banana",
+    "pineapple": "pineapple",
+    "strawberry": "strawberry",
+    "orange": "orange",
+    "lemon": "lemon",
+    "fig": "fig",
+    "pomegranate": "pomegranate",
+    "cucumber": "cucumber",
+    "bell pepper": "bell pepper",
+    "tomato": "tomato",
+    "mango": "mango",
+    "pear": "pear",
+    "plum": "plum",
+    "grape": "grape",
+    "watermelon": "watermelon",
+    "peach": "peach",
+    "acorn squash": "squash",
+    "butternut squash": "squash",
+    "zucchini": "zucchini",
+}
+
+TRANSLATIONS_PT = {
+    "apple":        "Maçã",
+    "apple (red)":  "Maçã Vermelha",
+    "apple (green)":"Maçã Verde",
+    "banana":       "Banana",
+    "pineapple":    "Ananás",
+    "strawberry":   "Morango",
+    "orange":       "Laranja",
+    "lemon":        "Limão",
+    "fig":          "Figo",
+    "pomegranate":  "Romã",
+    "cucumber":     "Pepino",
+    "bell pepper":  "Pimento",
+    "tomato":       "Tomate",
+    "mango":        "Manga",
+    "pear":         "Pera",
+    "plum":         "Ameixa",
+    "grape":        "Uva",
+    "watermelon":   "Melancia",
+    "peach":        "Pêssego",
+    "squash":       "Abóbora",
+    "zucchini":     "Curgete",
+}
+
+TRANSLATIONS_ES = {
+    "apple":        "Manzana",
+    "apple (red)":  "Manzana Roja",
+    "apple (green)":"Manzana Verde",
+    "banana":       "Plátano",
+    "pineapple":    "Piña",
+    "strawberry":   "Fresa",
+    "orange":       "Naranja",
+    "lemon":        "Limón",
+    "fig":          "Higo",
+    "pomegranate":  "Granada",
+    "cucumber":     "Pepino",
+    "bell pepper":  "Pimiento",
+    "tomato":       "Tomate",
+    "mango":        "Mango",
+    "pear":         "Pera",
+    "plum":         "Ciruela",
+    "grape":        "Uva",
+    "watermelon":   "Sandía",
+    "peach":        "Melocotón",
+    "squash":       "Calabaza",
+    "zucchini":     "Calabacín",
+}
+
+def _dominant_color_is_red(image: Image.Image) -> bool:
+    try:
+        img = cv2.cvtColor(np.array(image), cv2.COLOR_RGB2BGR)
+        hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+        mask1 = cv2.inRange(hsv, np.array([0, 60, 60]),   np.array([10, 255, 255]))
+        mask2 = cv2.inRange(hsv, np.array([160, 60, 60]), np.array([180, 255, 255]))
+        red_pixels = cv2.countNonZero(mask1) + cv2.countNonZero(mask2)
+        total = img.shape[0] * img.shape[1]
+        return (red_pixels / total) > 0.08
+    except:
+        return False
+
+from deep_translator import GoogleTranslator
+
+_TRANSLATION_CACHE = {}
+
+def _translate(clean_key: str, lang: str) -> str:
+    target_lang = 'pt' if lang == "PT" else 'es'
+    cache_key = f"{clean_key}_{target_lang}"
+    
+    if cache_key in _TRANSLATION_CACHE:
+        return _TRANSLATION_CACHE[cache_key]
+        
+    table = TRANSLATIONS_PT if lang == "PT" else TRANSLATIONS_ES
+    if clean_key in table:
+        _TRANSLATION_CACHE[cache_key] = table[clean_key]
+        return table[clean_key]
+        
+    try:
+        translated = GoogleTranslator(source='auto', target=target_lang).translate(clean_key)
+        res = translated.title()
+        _TRANSLATION_CACHE[cache_key] = res
+        return res
+    except Exception:
+        return clean_key.title()
+
+# Global YOLO instance
+_yolo_model = None
 
 def load_model():
-    checkpoint = torch.load(MODEL_PATH, map_location=DEVICE)
-    classes = checkpoint["classes"]
+    global _yolo_model
+    if YOLO and _yolo_model is None:
+        try:
+            _yolo_model = YOLO("yolov8n.pt")
+        except:
+            pass
 
-    model = models.mobilenet_v2(weights=None)
-    model.classifier[1] = torch.nn.Linear(
-        model.classifier[1].in_features, len(classes)
-    )
-    model.load_state_dict(checkpoint["model"])
+    # Load EfficientNet_B0 instead of MobileNetV2 for higher precision
+    weights = models.EfficientNet_B0_Weights.IMAGENET1K_V1
+    model = models.efficientnet_b0(weights=weights)
     model.to(DEVICE)
     model.eval()
+    classes = weights.meta["categories"]
     return model, classes
 
-def predict_image(model, classes, image_path):
-    image = Image.open(image_path).convert("RGB")
-    tensor = transform(image).unsqueeze(0).to(DEVICE)
-
+def _classify_crop(model, classes, crop_img: Image.Image):
+    tensor = transform(crop_img).unsqueeze(0).to(DEVICE)
     with torch.no_grad():
         outputs = model(tensor)
         probs = torch.softmax(outputs, dim=1)[0]
-
+    
     top3 = torch.topk(probs, 3)
-    results = []
     for idx, score in zip(top3.indices, top3.values):
-        results.append((classes[idx], float(score)))
+        raw = str(classes[idx]).lower().replace("_", " ")
+        clean_key = raw
+        for pattern, norm in LABEL_NORMALIZE.items():
+            if pattern in raw:
+                clean_key = norm
+                break
+        if clean_key == "apple":
+            clean_key = "apple (red)" if _dominant_color_is_red(crop_img) else "apple (green)"
+        
+        # If it's a known fruit or high confidence, return it
+        if clean_key in TRANSLATIONS_PT or float(score) > 0.5:
+            return clean_key, float(score)
+    
+    # Fallback to top 1
+    idx = top3.indices[0]
+    raw = str(classes[idx]).lower().replace("_", " ")
+    return raw, float(top3.values[0])
 
-    return results
+def predict_image(model, classes, image_path: str):
+    image = Image.open(image_path).convert("RGB")
+    lang = SYSTEM_STATE.get("language", "PT")
+    
+    results_map = {}
+    
+    # 1. Try YOLO detection if available
+    if _yolo_model is not None:
+        try:
+            cv_img = cv2.imread(image_path)
+            yolo_results = _yolo_model(cv_img, verbose=False)[0]
+            
+            for box in yolo_results.boxes:
+                cls_id = int(box.cls[0])
+                conf = float(box.conf[0])
+                name = yolo_results.names[cls_id].lower()
+                
+                # If YOLO is very confident and it's a known class we care about (apple, banana, orange)
+                if conf > 0.6 and name in LABEL_NORMALIZE.values():
+                    clean_name = name
+                    if clean_name == "apple":
+                        x1, y1, x2, y2 = map(int, box.xyxy[0])
+                        crop = image.crop((x1, y1, x2, y2))
+                        clean_name = "apple (red)" if _dominant_color_is_red(crop) else "apple (green)"
+                    
+                    if clean_name not in results_map or results_map[clean_name] < conf:
+                        results_map[clean_name] = conf
+                
+                # If YOLO found something generic (like "bowl" or "dining table" ignore it for crop)
+                elif conf > 0.3 and name not in ['bowl', 'dining table', 'person']:
+                    # Crop and pass to EfficientNet
+                    x1, y1, x2, y2 = map(int, box.xyxy[0])
+                    crop = image.crop((x1, y1, x2, y2))
+                    clean_name, score = _classify_crop(model, classes, crop)
+                    
+                    if clean_name not in results_map or results_map[clean_name] < score:
+                        results_map[clean_name] = score
+        except Exception as e:
+            pass
+
+    # 2. If YOLO found nothing or no YOLO, use full image with EfficientNet
+    if not results_map:
+        tensor = transform(image).unsqueeze(0).to(DEVICE)
+        with torch.no_grad():
+            outputs = model(tensor)
+            probs = torch.softmax(outputs, dim=1)[0]
+        
+        top10 = torch.topk(probs, 10)
+        merged = {}
+        for idx, score in zip(top10.indices, top10.values):
+            raw = str(classes[idx]).lower().replace("_", " ")
+            clean_key = raw
+            for pattern, norm in LABEL_NORMALIZE.items():
+                if pattern in raw:
+                    clean_key = norm
+                    break
+            if clean_key == "apple":
+                clean_key = "apple (red)" if _dominant_color_is_red(image) else "apple (green)"
+            
+            if clean_key not in merged:
+                merged[clean_key] = float(score)
+            else:
+                merged[clean_key] += float(score)
+        
+        top3_full = sorted(merged.items(), key=lambda x: x[1], reverse=True)[:3]
+        for clean_key, score in top3_full:
+            results_map[clean_key] = score
+
+    # Format output
+    final_results = []
+    # Sort by score descending
+    sorted_items = sorted(results_map.items(), key=lambda x: x[1], reverse=True)[:3]
+    for clean_key, score in sorted_items:
+        translated = _translate(clean_key, lang)
+        final_results.append((translated, min(score, 1.0)))
+        
+    return final_results if final_results else [("Desconhecido" if lang=="PT" else "Desconocido", 0.0)]
+
