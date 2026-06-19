@@ -1,38 +1,27 @@
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
+import numpy as np
 from nlp.text_preprocess import normalize_text
 
-texts = [
-    "hola", "buenos dias", "saludos", "hey", "ola", "bom dia", "buenas",
-    "analiza la imagen", "mira esto", "que hay en la imagen", "que ves",
-    "que fruta es", "identifica", "analisa a imagem", "o que é isso",
-    "estado del sistema", "como estas", "status", "todo bien",
-    "que es una manzana", "definicion de pera", "que significa", "hablame de",
-    "para que sirve la inteligencia artificial", "que es la fotosintesis",
-    "que es", "informacion sobre", "dame datos de", "explicame",
-    "cuales son los beneficios", "propiedades de la naranja", "nutricion", "vitaminas",
-    "beneficios de", "que aporta", "es saludable", "ventajas de",
-    "recetas con platano", "como preparar", "que puedo cocinar con",
-    "ideas para comer", "postres con", "receta de",
-    "me hace mal comer", "contraindicaciones de", "efectos secundarios",
-    "es malo comer", "riesgos de", "desventajas de"
-]
+import json
+import os
 
-labels = [
-    "saludo", "saludo", "saludo", "saludo", "saludo", "saludo", "saludo",
-    "imagen", "imagen", "imagen", "imagen",
-    "imagen", "imagen", "imagen", "imagen",
-    "estado", "estado", "estado", "estado",
-    "pregunta_general", "pregunta_general", "pregunta_general", "pregunta_general",
-    "pregunta_general", "pregunta_general",
-    "pregunta_general", "pregunta_general", "pregunta_general", "pregunta_general",
-    "beneficios", "beneficios", "beneficios", "beneficios",
-    "beneficios", "beneficios", "beneficios", "beneficios",
-    "recetas", "recetas", "recetas",
-    "recetas", "recetas", "recetas",
-    "contraindicaciones", "contraindicaciones", "contraindicaciones",
-    "contraindicaciones", "contraindicaciones", "contraindicaciones"
-]
+texts = []
+labels = []
+
+try:
+    _base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    with open(os.path.join(_base, "data", "intents.json"), "r", encoding="utf-8") as f:
+        data = json.load(f)
+        for intent, phrases in data.items():
+            for phrase in phrases:
+                texts.append(phrase)
+                labels.append(intent)
+except Exception as e:
+    print(f"Error loading intents: {e}")
+    # Fallback minimo por si no encuentra el archivo
+    texts = ["hola", "analiza esto"]
+    labels = ["saludo", "imagen"]
 
 vectorizer = TfidfVectorizer()
 X = vectorizer.fit_transform(texts)
@@ -42,4 +31,14 @@ model.fit(X, labels)
 
 def detect_intent(text):
     clean = normalize_text(text)
-    return model.predict(vectorizer.transform([clean]))[0]
+    if not clean.strip():
+        return "desconocido"
+        
+    vec = vectorizer.transform([clean])
+    probs = model.predict_proba(vec)[0]
+    max_prob = np.max(probs)
+    
+    if max_prob < 0.25:
+        return "desconocido"
+        
+    return model.classes_[np.argmax(probs)]

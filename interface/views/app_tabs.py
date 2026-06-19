@@ -140,7 +140,7 @@ class AppTabsMixin:
         ).pack(padx=25, pady=20, anchor="w")
         for label_key, val, color in [
             (("total_analyses"), str(len(self.history_items)), C_ACCENT),
-            (("ai_model"), "MobileNetV2", C_VIOLET),
+            (("ai_model"), "EfficientNet", C_VIOLET),
             (("avg_precision"), self._avg(), C_SUCCESS),
             (("language_lbl"), SYSTEM_STATE.get("language", "PT"), C_WARN),
         ]:
@@ -372,6 +372,26 @@ class AppTabsMixin:
         self.chat_view = ctk.CTkScrollableFrame(c, fg_color="transparent")
         self.chat_view.grid(row=1, column=0, sticky="nsew", padx=10)
         self.chat_view.grid_columnconfigure(0, weight=1)
+        
+        self._chat_labels = getattr(self, "_chat_labels", [])
+        self._last_chat_w = 0
+        
+        def _update_chat_wraps(event):
+            # Usar un delta de tamaño para evitar eventos de redimensionamiento infinitos
+            w = int(event.width * 0.75)
+            if w < 200 or abs(w - self._last_chat_w) < 15: 
+                return
+            self._last_chat_w = w
+            for lbl in self._chat_labels:
+                try:
+                    if lbl.winfo_exists():
+                        lbl.configure(wraplength=w)
+                except:
+                    pass
+        
+        # Enlazar al contenedor padre "c" en vez de al chat_view para evitar el bucle
+        c.bind("<Configure>", _update_chat_wraps)
+        
         if self.chat_messages:
             for sender, text in self.chat_messages:
                 if sender == "bot":
@@ -591,7 +611,7 @@ class AppTabsMixin:
         apif = ctk.CTkFrame(m, fg_color=C_BG, corner_radius=15)
         apif.pack(fill="x", pady=(5, 15))
         ctk.CTkLabel(
-            apif, text="Gemini API Key:", font=ctk.CTkFont(size=13), text_color=C_TEXT
+            apif, text="API Key:", font=ctk.CTkFont(size=13), text_color=C_TEXT
         ).pack(side="left", padx=20, pady=15)
         
         def save_api_key():
@@ -599,17 +619,20 @@ class AppTabsMixin:
             SYSTEM_STATE["gemini_api_key"] = val
             try:
                 import os
+                import json
                 os.makedirs("data", exist_ok=True)
-                with open("data/api_key.txt", "w") as f:
-                    f.write(val)
+                with open("data/config.json", "w") as f:
+                    json.dump({"gemini_api_key": val}, f)
                 self._toast("✅ Clave API guardada correctamente.", C_SUCCESS)
             except Exception as e:
                 self._toast(f"Error al guardar: {e}", C_DANGER)
             
         if not SYSTEM_STATE.get("gemini_api_key"):
             try:
-                with open("data/api_key.txt", "r") as f:
-                    SYSTEM_STATE["gemini_api_key"] = f.read().strip()
+                import json
+                with open("data/config.json", "r") as f:
+                    data = json.load(f)
+                    SYSTEM_STATE["gemini_api_key"] = data.get("gemini_api_key", "")
             except:
                 pass
 
@@ -647,17 +670,17 @@ class AppTabsMixin:
             SYSTEM_STATE["ai_mode"] = "gemini"
             
         def toggle_ai_mode(val):
-            SYSTEM_STATE["ai_mode"] = "gemini" if val == "Gemini (Nube)" else "local"
+            SYSTEM_STATE["ai_mode"] = "gemini" if "API" in val else "local"
             self._toast(f"Cambiado a modo {SYSTEM_STATE['ai_mode'].upper()}", C_SUCCESS)
             
         mode_om = ctk.CTkOptionMenu(
             modf,
-            values=["Gemini (Nube)", "Local (Wikipedia)"],
+            values=["API (Nube)", "Local (Wikipedia)"],
             fg_color=C_SIDEBAR,
             button_color=C_ACCENT,
             command=toggle_ai_mode,
         )
-        mode_om.set("Gemini (Nube)" if SYSTEM_STATE["ai_mode"] == "gemini" else "Local (Wikipedia)")
+        mode_om.set("API (Nube)" if SYSTEM_STATE["ai_mode"] == "gemini" else "Local (Wikipedia)")
         mode_om.pack(side="right", padx=20, pady=15)
         
         self._sec(m, t("report_section"))
@@ -704,7 +727,7 @@ class AppTabsMixin:
         af.pack(fill="x", pady=(5, 20))
         ctk.CTkLabel(
             af,
-            text=f"{self.app_name} v4.0 PRO\nModelo: MobileNetV2 (PyTorch)\nIA Chat: GPT-4o-mini (DuckDuckGo)\nAutor: {self.author}\n© Portugal, 2026",
+            text=f"{self.app_name} v6.0 PRO Stable Ultimate\nModelo: YOLOv8 + EfficientNet_B0\nIA Chat: Gemini AI (Local NLP Fallback)\nAutor: {self.author}\n© Portugal, 2026",
             font=ctk.CTkFont(size=12),
             text_color=C_TEXT_DIM,
             justify="left",
@@ -811,23 +834,28 @@ class AppTabsMixin:
         bg = ctk.CTkFrame(
             f, fg_color=C_CARD, corner_radius=18, border_width=1, border_color=C_BORDER
         )
-        bg.pack(side="left", fill="x", expand=True)
+        bg.pack(side="left")
+        w = self.chat_view.winfo_width() if self.chat_view.winfo_width() > 100 else 400
         lbl = ctk.CTkLabel(
             bg,
             text=text,
             text_color=C_ACCENT if thinking else C_TEXT,
-            wraplength=550,
+            wraplength=int(w * 0.75),
             justify="left",
             font=ctk.CTkFont(size=13),
         )
         lbl.pack(padx=14, pady=10)
+        if not hasattr(self, "_chat_labels"): self._chat_labels = []
+        self._chat_labels.append(lbl)
+        
         ts_frame = ctk.CTkFrame(bg, fg_color="transparent")
         ts_frame.pack(anchor="e", padx=14, pady=(0, 6))
         
         if not thinking:
             def _play_audio(t=text):
                 from reasoning.voice_engine import speak_text
-                speak_text(t)
+                import threading
+                threading.Thread(target=speak_text, args=(t,), daemon=True).start()
                 
             def _stop_audio():
                 from reasoning.voice_engine import stop_audio
@@ -876,14 +904,19 @@ class AppTabsMixin:
         f.pack(fill="x", pady=8)
         bg = ctk.CTkFrame(f, fg_color=C_BORDER, corner_radius=18)
         bg.pack(side="right")
-        ctk.CTkLabel(
+        w = self.chat_view.winfo_width() if self.chat_view.winfo_width() > 100 else 400
+        lbl = ctk.CTkLabel(
             bg,
             text=text,
             text_color=C_TEXT,
-            wraplength=550,
+            wraplength=int(w * 0.75),
             justify="right",
             font=ctk.CTkFont(size=13),
-        ).pack(padx=14, pady=10)
+        )
+        lbl.pack(padx=14, pady=10)
+        if not hasattr(self, "_chat_labels"): self._chat_labels = []
+        self._chat_labels.append(lbl)
+        
         ctk.CTkLabel(
             bg,
             text=datetime.datetime.now().strftime("%H:%M"),

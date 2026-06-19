@@ -1,48 +1,63 @@
 import pyttsx3
 import threading
+import queue
 
-_engine = None
+_audio_queue = queue.Queue()
+_worker_started = False
 
-def get_engine():
-    global _engine
-    if _engine is None:
+def _audio_worker():
+    # En Windows, inicializar COM en este hilo es requerido por pyttsx3
+    try:
+        import pythoncom
+        pythoncom.CoInitialize()
+    except Exception:
+        pass
+
+    try:
+        engine = pyttsx3.init()
+        engine.setProperty('rate', 150)
+        engine.setProperty('volume', 0.9)
+        
+        voices = engine.getProperty('voices')
+        for voice in voices:
+            if 'spanish' in voice.name.lower() or 'es_es' in voice.id.lower() or 'es-mx' in voice.id.lower() or 'portuguese' in voice.name.lower() or 'pt' in voice.id.lower() or 'brazil' in voice.name.lower():
+                engine.setProperty('voice', voice.id)
+                break
+    except Exception:
+        engine = None
+
+    while True:
+        text = _audio_queue.get()
+        if text is None:
+            break
         try:
-            _engine = pyttsx3.init()
-            _engine.setProperty('rate', 150)
-            _engine.setProperty('volume', 0.9)
-            
-            # Intentar buscar una voz en español o portugués
-            voices = _engine.getProperty('voices')
-            for voice in voices:
-                if 'spanish' in voice.name.lower() or 'es_es' in voice.id.lower() or 'es-mx' in voice.id.lower() or 'portuguese' in voice.name.lower() or 'pt' in voice.id.lower() or 'brazil' in voice.name.lower():
-                    _engine.setProperty('voice', voice.id)
-                    break
-        except Exception:
-            pass
-    return _engine
+            if engine:
+                engine.say(text)
+                engine.runAndWait()
+        except Exception as e:
+            print(f"TTS Error: {e}")
+        finally:
+            _audio_queue.task_done()
 
 def speak_text(text):
+    global _worker_started
     if not text:
         return
     
     # Limpiar el texto de Markdown
     clean_text = text.replace('*', '').replace('#', '').replace('_', '').replace('`', '')
     
-    def _run_speak():
-        try:
-            engine = get_engine()
-            if engine:
-                engine.say(clean_text)
-                engine.runAndWait()
-        except Exception:
-            pass
-            
-    threading.Thread(target=_run_speak, daemon=True).start()
+    if not _worker_started:
+        threading.Thread(target=_audio_worker, daemon=True).start()
+        _worker_started = True
+        
+    _audio_queue.put(clean_text)
 
 def stop_audio():
-    global _engine
-    if _engine:
+    # Vaciar la cola. Detener runAndWait() desde otro hilo en Windows causa crashes.
+    while not _audio_queue.empty():
         try:
-            _engine.stop()
-        except Exception:
+            _audio_queue.get_nowait()
+            _audio_queue.task_done()
+        except:
             pass

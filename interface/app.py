@@ -40,7 +40,24 @@ class App(ctk.CTk, AppTabsMixin):
         threading.Thread(target=self._init_backend, daemon=True).start()
 
     def _init_backend(self):
+        """Initializes AI models and system backend components with pre-warming."""
         self.model, self.classes = load_model()
+        
+        # Pre-warming de modelos (dummy inference) para evitar lag en el primer uso
+        try:
+            import numpy as np
+            from PIL import Image
+            dummy_path = "dummy_warmup.jpg"
+            Image.fromarray(np.zeros((224, 224, 3), dtype=np.uint8)).save(dummy_path)
+            predict_image(self.model, self.classes, dummy_path)
+            if os.path.exists(dummy_path):
+                os.remove(dummy_path)
+        except Exception:
+            pass
+
+        import threading
+        from vision.ai_detector import get_detector
+        threading.Thread(target=get_detector, daemon=True).start()
         self.after(0, self._setup_ui)
 
     def _show_splash(self):
@@ -135,11 +152,16 @@ class App(ctk.CTk, AppTabsMixin):
         status = ctk.CTkFrame(f, fg_color=C_CARD, corner_radius=15, height=50)
         status.pack(fill="x", padx=15, pady=(20, 0))
         status.pack_propagate(False)
-        model_txt = "✅ MobileNetV2" if self.model else "⏳ Loading..."
+        model_txt = "✅ EfficientNet" if self.model else "⏳ Loading..."
+        
+        ai_mode = SYSTEM_STATE.get("ai_mode", "gemini")
+        ai_txt = "API" if ai_mode == "gemini" else "Local Offline"
+        motor_lbl_text = f"IA: {ai_txt} | Visão: {model_txt}" if SYSTEM_STATE.get("language") == "PT" else f"IA: {ai_txt} | Visión: {model_txt}"
+        
         ctk.CTkLabel(
             status,
-            text=f"Motor IA: {model_txt}",
-            font=ctk.CTkFont(size=10),
+            text=motor_lbl_text,
+            font=ctk.CTkFont(size=9, weight="bold"),
             text_color=C_TEXT_DIM,
         ).place(relx=0.5, rely=0.5, anchor="center")
         # Author
@@ -230,32 +252,60 @@ class App(ctk.CTk, AppTabsMixin):
 
     # ═══════════════ DASHBOARD ═══════════════
     def _camera_worker(self):
-        while self.is_camera_on and self.cap and self.cap.isOpened():
-            ret, frame = self.cap.read()
-            if ret:
-                self._last_frame = frame
-                img = Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
-                # Preserve aspect ratio
-                resample_filter = Image.Resampling.LANCZOS if hasattr(Image, 'Resampling') else Image.LANCZOS
-                img.thumbnail((640, 480), getattr(Image, 'Resampling', Image).LANCZOS)
-                ctkimg = ctk.CTkImage(img, size=img.size)
-                if hasattr(self, "img_lbl") and self.img_lbl.winfo_exists():
-                    self.after(0, lambda img_c=ctkimg: self.img_lbl.configure(image=img_c))
-            time.sleep(0.016)
+        """Background thread for continuous webcam frame reading, ensuring safe release."""
+        try:
+            while self.is_camera_on and self.cap and self.cap.isOpened():
+                ret, frame = self.cap.read()
+                if ret:
+                    self._last_frame = frame
+                    img = Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+                    # Preserve aspect ratio
+                    resample_filter = Image.Resampling.LANCZOS if hasattr(Image, 'Resampling') else Image.LANCZOS
+                    img.thumbnail((640, 480), getattr(Image, 'Resampling', Image).LANCZOS)
+                    ctkimg = ctk.CTkImage(img, size=img.size)
+                    if hasattr(self, "img_lbl") and self.img_lbl.winfo_exists():
+                        self.after(0, lambda img_c=ctkimg: self.img_lbl.configure(image=img_c))
+                else:
+                    self.after(0, self._handle_cam_disconnect)
+                    break
+                time.sleep(0.016)
+        except Exception:
+            self.after(0, self._handle_cam_disconnect)
+        finally:
+            if not self.is_camera_on and self.cap and self.cap.isOpened():
+                self.cap.release()
+
+    def _handle_cam_disconnect(self):
+        if self.is_camera_on:
+            self._toast("⚠️ Camera disconnect / Error", C_DANGER)
+            self._stop_camera()
 
     def _toggle_camera(self):
-        if not self.is_camera_on:
-            self.cap = cv2.VideoCapture(0)
-            if not self.cap.isOpened():
-                self._toast(t("cam_no"), C_DANGER)
+        """Toggles the webcam state and requests GDPR consent if first time."""
+        if getattr(self, "_gdpr_accepted", False) is False:
+            lang = SYSTEM_STATE.get("language", "PT")
+            msg = "El sistema procesará tu imagen en vivo. Ningún dato personal es enviado a servidores de terceros.\n\n¿Aceptas activar la cámara?" if lang == "ES" else "O sistema processará a sua imagem ao vivo. Nenhum dado pessoal é enviado para servidores de terceiros.\n\nAceita ativar a câmara?"
+            if not messagebox.askyesno("Privacidad (GDPR)", msg):
                 return
-            self.is_camera_on = True
-            if hasattr(self, "monitor_overlay"):
-                self.monitor_overlay.place_forget()
-            self.cam_controls.grid(row=3, column=0, sticky="ew", padx=25, pady=(5, 15))
-            self.cam_badge.configure(fg_color=C_ACCENT)
-            self.curr_cam_lbl.configure(text="LIVE", text_color=C_BG)
-            threading.Thread(target=self._camera_worker, daemon=True).start()
+            self._gdpr_accepted = True
+
+        if not self.is_camera_on:
+            def _open_cam():
+                cap = cv2.VideoCapture(0)
+                def _on_opened():
+                    if not cap.isOpened():
+                        self._toast(t("cam_no"), C_DANGER)
+                        return
+                    self.cap = cap
+                    self.is_camera_on = True
+                    if hasattr(self, "monitor_overlay"):
+                        self.monitor_overlay.place_forget()
+                    self.cam_controls.grid(row=3, column=0, sticky="ew", padx=25, pady=(5, 15))
+                    self.cam_badge.configure(fg_color=C_ACCENT)
+                    self.curr_cam_lbl.configure(text="LIVE", text_color=C_BG)
+                    threading.Thread(target=self._camera_worker, daemon=True).start()
+                self.after(0, _on_opened)
+            threading.Thread(target=_open_cam, daemon=True).start()
         else:
             self._stop_camera()
 
@@ -300,6 +350,7 @@ class App(ctk.CTk, AppTabsMixin):
         img.thumbnail((640, 480), getattr(Image, 'Resampling', Image).LANCZOS)
         ctkimg = ctk.CTkImage(img, size=img.size)
         self.loaded_image_path = p
+        SYSTEM_STATE["last_image_path"] = p
         self.loaded_ctk_image = ctkimg
         self.img_lbl.configure(image=ctkimg)
         laser = ctk.CTkFrame(self.monitor, height=3, fg_color=C_ACCENT)
@@ -348,6 +399,19 @@ class App(ctk.CTk, AppTabsMixin):
             img.save(gallery_path, "JPEG")
         except:
             gallery_path = p
+            
+        def _cleanup_gallery():
+            try:
+                files = [os.path.join(gallery_dir, f) for f in os.listdir(gallery_dir) if f.startswith("scan_")]
+                files.sort(key=os.path.getctime)
+                while len(files) > 100:
+                    os.remove(files.pop(0))
+            except:
+                pass
+        threading.Thread(target=_cleanup_gallery, daemon=True).start()
+        
+        if len(self.history_items) >= 500:
+            self.history_items = self.history_items[:499]
             
         self.history_items.insert(
             0,

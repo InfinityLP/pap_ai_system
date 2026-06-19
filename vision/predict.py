@@ -51,53 +51,14 @@ LABEL_NORMALIZE = {
     "zucchini": "zucchini",
 }
 
-TRANSLATIONS_PT = {
-    "apple":        "Maçã",
-    "apple (red)":  "Maçã Vermelha",
-    "apple (green)":"Maçã Verde",
-    "banana":       "Banana",
-    "pineapple":    "Ananás",
-    "strawberry":   "Morango",
-    "orange":       "Laranja",
-    "lemon":        "Limão",
-    "fig":          "Figo",
-    "pomegranate":  "Romã",
-    "cucumber":     "Pepino",
-    "bell pepper":  "Pimento",
-    "tomato":       "Tomate",
-    "mango":        "Manga",
-    "pear":         "Pera",
-    "plum":         "Ameixa",
-    "grape":        "Uva",
-    "watermelon":   "Melancia",
-    "peach":        "Pêssego",
-    "squash":       "Abóbora",
-    "zucchini":     "Curgete",
-}
+import json
 
-TRANSLATIONS_ES = {
-    "apple":        "Manzana",
-    "apple (red)":  "Manzana Roja",
-    "apple (green)":"Manzana Verde",
-    "banana":       "Plátano",
-    "pineapple":    "Piña",
-    "strawberry":   "Fresa",
-    "orange":       "Naranja",
-    "lemon":        "Limón",
-    "fig":          "Higo",
-    "pomegranate":  "Granada",
-    "cucumber":     "Pepino",
-    "bell pepper":  "Pimiento",
-    "tomato":       "Tomate",
-    "mango":        "Mango",
-    "pear":         "Pera",
-    "plum":         "Ciruela",
-    "grape":        "Uva",
-    "watermelon":   "Sandía",
-    "peach":        "Melocotón",
-    "squash":       "Calabaza",
-    "zucchini":     "Calabacín",
-}
+_LOCALES = {}
+try:
+    with open(os.path.join(BASE_DIR, "..", "data", "locales.json"), "r", encoding="utf-8") as f:
+        _LOCALES = json.load(f)
+except Exception:
+    pass
 
 def _dominant_color_is_red(image: Image.Image) -> bool:
     try:
@@ -111,6 +72,40 @@ def _dominant_color_is_red(image: Image.Image) -> bool:
     except:
         return False
 
+def verify_fruit_color(clean_key: str, image: Image.Image) -> float:
+    """Validador Croma-Estructural: Penaliza multiplicando si el color no cuadra con la fruta predicha."""
+    try:
+        img = cv2.cvtColor(np.array(image), cv2.COLOR_RGB2BGR)
+        hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+        total = img.shape[0] * img.shape[1]
+        
+        if clean_key == "orange":
+            mask = cv2.inRange(hsv, np.array([10, 100, 100]), np.array([25, 255, 255]))
+            ratio = cv2.countNonZero(mask) / total
+            if ratio < 0.05:
+                return 0.2  # Penalización drástica si no hay naranja
+        elif clean_key == "strawberry":
+            mask1 = cv2.inRange(hsv, np.array([0, 100, 100]), np.array([10, 255, 255]))
+            mask2 = cv2.inRange(hsv, np.array([160, 100, 100]), np.array([180, 255, 255]))
+            ratio = (cv2.countNonZero(mask1) + cv2.countNonZero(mask2)) / total
+            if ratio < 0.05:
+                return 0.3
+        elif clean_key == "banana":
+            mask = cv2.inRange(hsv, np.array([20, 80, 100]), np.array([35, 255, 255]))
+            ratio = cv2.countNonZero(mask) / total
+            if ratio < 0.05:
+                return 0.5
+        elif "apple" in clean_key:
+            # Interior de manzana picada (blanco/amarillo claro)
+            mask_white = cv2.inRange(hsv, np.array([0, 0, 150]), np.array([180, 60, 255]))
+            ratio = cv2.countNonZero(mask_white) / total
+            if ratio > 0.2:
+                return 1.3 # Bonificación si es una manzana picada (mucho blanco)
+                
+        return 1.0 # Multiplicador neutral
+    except Exception:
+        return 1.0
+
 from deep_translator import GoogleTranslator
 
 _TRANSLATION_CACHE = {}
@@ -122,7 +117,7 @@ def _translate(clean_key: str, lang: str) -> str:
     if cache_key in _TRANSLATION_CACHE:
         return _TRANSLATION_CACHE[cache_key]
         
-    table = TRANSLATIONS_PT if lang == "PT" else TRANSLATIONS_ES
+    table = _LOCALES.get(lang, {})
     if clean_key in table:
         _TRANSLATION_CACHE[cache_key] = table[clean_key]
         return table[clean_key]
@@ -137,22 +132,27 @@ def _translate(clean_key: str, lang: str) -> str:
 
 # Global YOLO instance
 _yolo_model = None
+# Global EfficientNet instance
+_efficient_model = None
+_efficient_classes = None
 
 def load_model():
-    global _yolo_model
+    global _yolo_model, _efficient_model, _efficient_classes
     if YOLO and _yolo_model is None:
         try:
             _yolo_model = YOLO("yolov8n.pt")
         except:
             pass
 
-    # Load EfficientNet_B0 instead of MobileNetV2 for higher precision
-    weights = models.EfficientNet_B0_Weights.IMAGENET1K_V1
-    model = models.efficientnet_b0(weights=weights)
-    model.to(DEVICE)
-    model.eval()
-    classes = weights.meta["categories"]
-    return model, classes
+    if _efficient_model is None:
+        weights = models.EfficientNet_B0_Weights.IMAGENET1K_V1
+        model = models.efficientnet_b0(weights=weights)
+        model.to(DEVICE)
+        model.eval()
+        _efficient_model = model
+        _efficient_classes = weights.meta["categories"]
+        
+    return _efficient_model, _efficient_classes
 
 def _classify_crop(model, classes, crop_img: Image.Image):
     tensor = transform(crop_img).unsqueeze(0).to(DEVICE)
@@ -172,8 +172,9 @@ def _classify_crop(model, classes, crop_img: Image.Image):
             clean_key = "apple (red)" if _dominant_color_is_red(crop_img) else "apple (green)"
         
         # If it's a known fruit or high confidence, return it
-        if clean_key in TRANSLATIONS_PT or float(score) > 0.5:
-            return clean_key, float(score)
+        adjusted_score = float(score) * verify_fruit_color(clean_key, crop_img)
+        if clean_key in _LOCALES.get("PT", {}) or adjusted_score > 0.4:
+            return clean_key, min(adjusted_score, 1.0)
     
     # Fallback to top 1
     idx = top3.indices[0]
@@ -200,13 +201,17 @@ def predict_image(model, classes, image_path: str):
                 # If YOLO is very confident and it's a known class we care about (apple, banana, orange)
                 if conf > 0.6 and name in LABEL_NORMALIZE.values():
                     clean_name = name
+                    x1, y1, x2, y2 = map(int, box.xyxy[0])
+                    crop = image.crop((x1, y1, x2, y2))
+                    
                     if clean_name == "apple":
-                        x1, y1, x2, y2 = map(int, box.xyxy[0])
-                        crop = image.crop((x1, y1, x2, y2))
                         clean_name = "apple (red)" if _dominant_color_is_red(crop) else "apple (green)"
                     
-                    if clean_name not in results_map or results_map[clean_name] < conf:
-                        results_map[clean_name] = conf
+                    color_mult = verify_fruit_color(clean_name.split(" (")[0], crop)
+                    adjusted_conf = conf * color_mult
+                    
+                    if clean_name not in results_map or results_map[clean_name] < adjusted_conf:
+                        results_map[clean_name] = adjusted_conf
                 
                 # If YOLO found something generic (like "bowl" or "dining table" ignore it for crop)
                 elif conf > 0.3 and name not in ['bowl', 'dining table', 'person']:
@@ -239,14 +244,16 @@ def predict_image(model, classes, image_path: str):
             if clean_key == "apple":
                 clean_key = "apple (red)" if _dominant_color_is_red(image) else "apple (green)"
             
+            adjusted_score = float(score) * verify_fruit_color(clean_key.split(" (")[0], image)
+            
             if clean_key not in merged:
-                merged[clean_key] = float(score)
+                merged[clean_key] = adjusted_score
             else:
-                merged[clean_key] += float(score)
+                merged[clean_key] += adjusted_score
         
         top3_full = sorted(merged.items(), key=lambda x: x[1], reverse=True)[:3]
         for clean_key, score in top3_full:
-            results_map[clean_key] = score
+            results_map[clean_key] = min(score, 1.0)
 
     # Format output
     final_results = []

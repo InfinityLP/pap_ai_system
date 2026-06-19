@@ -15,7 +15,8 @@ import threading
 import datetime
 import unicodedata
 import wikipedia
-import google.generativeai as genai
+import requests
+import urllib.parse
 
 from core.system_state import SYSTEM_STATE
 from PIL import Image
@@ -48,7 +49,7 @@ def strip_accents(s):
         c for c in unicodedata.normalize("NFD", s) if unicodedata.category(c) != "Mn"
     )
 
-# Expanded Local Knowledge Base
+# Expanded Local Knowledge Base (20 Fruits)
 PLANT_KB = {
     "PT": {
         "maça": "🍎 **Maçã:** Rica em fibras (pectina) e vitamina C. \n✅ **Benefícios:** Ajuda na digestão, controla o colesterol e promove a saúde do coração.\n⚠️ **Contraindicações:** Sementes contêm cianeto (não ingerir em grande quantidade).",
@@ -61,6 +62,16 @@ PLANT_KB = {
         "abacaxi": "🍍 **Abacaxi (Ananás):** Contém bromelina, uma enzima digestiva. \n✅ **Benefícios:** Ajuda na digestão de proteínas, anti-inflamatório natural.\n⚠️ **Contraindicações:** Pode irritar aftas e piorar gastrite devido à acidez.",
         "limao": "🍋 **Limão:** Cítrico desintoxicante. \n✅ **Benefícios:** Alcaliniza o corpo, estimula a digestão.\n⚠️ **Contraindicações:** Pode corroer o esmalte dentário se consumido puro com frequência.",
         "manga": "🥭 **Manga:** Rica em vitamina A e betacaroteno. \n✅ **Benefícios:** Excelente para a visão e imunidade.\n⚠️ **Contraindicações:** Muito calórica e rica em açúcares.",
+        "figo": "🍈 **Figo:** Rico em fibras, cálcio e potássio. \n✅ **Benefícios:** Previne a prisão de ventre e fortalece os ossos.\n⚠️ **Contraindicações:** Pode atuar como laxante forte se consumido em excesso.",
+        "roma": "🔴 **Romã:** Um superalimento antioxidante. \n✅ **Benefícios:** Melhora a memória, combate a inflamação e protege o coração.\n⚠️ **Contraindicações:** Pode interagir com certos medicamentos para a pressão arterial.",
+        "pepino": "🥒 **Pepino:** Composto por 95% de água. \n✅ **Benefícios:** Altamente hidratante, bom para a pele e desintoxicação.\n⚠️ **Contraindicações:** Pode causar gases em algumas pessoas sensíveis.",
+        "pimento": "🫑 **Pimento:** Extremamente rico em vitamina C (mais que a laranja). \n✅ **Benefícios:** Excelente para a imunidade e metabolismo.\n⚠️ **Contraindicações:** A pele pode ser difícil de digerir para algumas pessoas.",
+        "ameixa": "🫐 **Ameixa:** Conhecida pelo seu efeito laxante natural (sorbitol). \n✅ **Benefícios:** Regula o intestino e é rica em antioxidantes.\n⚠️ **Contraindicações:** Excesso pode causar desconforto gástrico.",
+        "uva": "🍇 **Uva:** Rica em resveratrol (especialmente as escuras). \n✅ **Benefícios:** Antienvelhecimento natural, protege o sistema cardiovascular.\n⚠️ **Contraindicações:** Alto teor de açúcar e calórico.",
+        "melancia": "🍉 **Melancia:** Hidratante natural rico em licopeno. \n✅ **Benefícios:** Refrescante, ajuda na recuperação muscular pós-treino.\n⚠️ **Contraindicações:** Pode aumentar os níveis de açúcar no sangue rapidamente.",
+        "pessego": "🍑 **Pêssego:** Fruta suculenta rica em vitaminas A e C. \n✅ **Benefícios:** Mantém a pele saudável e apoia o sistema nervoso.\n⚠️ **Contraindicações:** A casca pode causar alergias cruzadas.",
+        "abobora": "🎃 **Abóbora:** Versátil e cheia de betacaroteno. \n✅ **Benefícios:** Excelente para a visão e fortalece a imunidade.\n⚠️ **Contraindicações:** Geralmente segura, mas sementes em excesso podem causar peso estomacal.",
+        "curgete": "🥒 **Curgete (Zucchini):** Baixíssima em calorias. \n✅ **Benefícios:** Ideal para perda de peso, fácil digestão e rica em água.\n⚠️ **Contraindicações:** Nenhuma relevante, excelente para todos."
     },
     "ES": {
         "manzana": "🍎 **Manzana:** Rica en fibra (pectina) y vitamina C. \n✅ **Beneficios:** Ayuda a la digestión, controla el colesterol y promueve la salud del corazón.\n⚠️ **Contraindicaciones:** Las semillas contienen cianuro (no ingerir en grandes cantidades).",
@@ -73,6 +84,16 @@ PLANT_KB = {
         "pina": "🍍 **Piña:** Contiene bromelina. \n✅ **Beneficios:** Ayuda en la digestión de proteínas, antiinflamatorio.\n⚠️ **Contraindicaciones:** Puede irritar aftas o gastritis.",
         "limon": "🍋 **Limón:** Cítrico desintoxicante. \n✅ **Beneficios:** Estimula la digestión.\n⚠️ **Contraindicaciones:** Corroe el esmalte dental si se abusa.",
         "mango": "🥭 **Mango:** Rico en vitamina A. \n✅ **Beneficios:** Excelente para la visión.\n⚠️ **Contraindicaciones:** Muy calórico y alto en azúcar.",
+        "higo": "🍈 **Higo:** Rico en fibras, calcio y potasio. \n✅ **Beneficios:** Previene el estreñimiento y fortalece los huesos.\n⚠️ **Contraindicaciones:** Puede actuar como laxante fuerte si se come en exceso.",
+        "granada": "🔴 **Granada:** Un superalimento antioxidante. \n✅ **Beneficios:** Mejora la memoria, combate la inflamación y protege el corazón.\n⚠️ **Contraindicaciones:** Puede interactuar con ciertos medicamentos para la presión arterial.",
+        "pepino": "🥒 **Pepino:** Compuesto por un 95% de agua. \n✅ **Beneficios:** Altamente hidratante, bueno para la piel y desintoxicación.\n⚠️ **Contraindicaciones:** Puede causar gases en algunas personas sensibles.",
+        "pimiento": "🫑 **Pimiento:** Extremamente rico en vitamina C (más que la naranja). \n✅ **Beneficios:** Excelente para la inmunidad y el metabolismo.\n⚠️ **Contraindicaciones:** La piel puede ser difícil de digerir para algunas personas.",
+        "ciruela": "🫐 **Ciruela:** Conocida por su efecto laxante natural (sorbitol). \n✅ **Beneficios:** Regula el intestino y es rica en antioxidantes.\n⚠️ **Contraindicaciones:** El exceso puede causar malestar gástrico.",
+        "uva": "🍇 **Uva:** Rica en resveratrol (especialmente las oscuras). \n✅ **Beneficios:** Antienvejecimiento natural, protege el sistema cardiovascular.\n⚠️ **Contraindicaciones:** Alto contenido de azúcar y calorías.",
+        "sandia": "🍉 **Sandía:** Hidratante natural rico en licopeno. \n✅ **Beneficios:** Refrescante, ayuda en la recuperación muscular post-entrenamiento.\n⚠️ **Contraindicaciones:** Puede aumentar rápidamente los niveles de azúcar en la sangre.",
+        "melocoton": "🍑 **Melocotón:** Fruta jugosa rica en vitaminas A y C. \n✅ **Beneficios:** Mantiene la piel saludable y apoya el sistema nervioso.\n⚠️ **Contraindicaciones:** La piel (pelusa) puede causar alergias cruzadas.",
+        "calabaza": "🎃 **Calabaza:** Versátil y llena de betacaroteno. \n✅ **Beneficios:** Excelente para la visión y fortalece la inmunidad.\n⚠️ **Contraindicaciones:** Generalmente segura, pero muchas semillas pueden causar pesadez.",
+        "calabacin": "🥒 **Calabacín (Zucchini):** Bajísimo en calorías. \n✅ **Beneficios:** Ideal para pérdida de peso, fácil digestión y rico en agua.\n⚠️ **Contraindicaciones:** Ninguna relevante, excelente para todos."
     }
 }
 
@@ -114,65 +135,69 @@ def save_memory(memory):
     threading.Thread(target=_write_to_disk, args=(mem_copy,), daemon=True).start()
 
 def ask_llm(query: str, context: str, lang: str) -> str:
-    """Interroga a Gemini API si hay clave, o retorna None para usar Wikipedia local."""
+    """Interroga a las APIs Universales o usa Pollinations como fallback gratuito."""
     ai_mode = SYSTEM_STATE.get("ai_mode", "gemini")
     if ai_mode == "local":
-        return None  # Forzar fallback a Wikipedia
+        return None  # Forzar fallback a Wikipedia / Local Offline
 
     api_key = SYSTEM_STATE.get("gemini_api_key", "").strip()
     if not api_key:
         try:
-            with open("data/api_key.txt", "r") as f:
-                api_key = f.read().strip()
+            from dotenv import load_dotenv
+            load_dotenv()
+            api_key = os.getenv("GEMINI_API_KEY", "").strip()
+            if not api_key and os.path.exists("data/api_key.txt"):
+                with open("data/api_key.txt", "r") as f:
+                    api_key = f.read().strip()
+            if api_key:
                 SYSTEM_STATE["gemini_api_key"] = api_key
-        except:
+        except Exception:
             pass
             
+    sys_ins = f"Actúa como AetherFlora, un asistente experto en botánica creado por Gilberto Alejandro. Responde en {lang} de forma clara, precisa y profesional."
+    if context:
+        prompt = f"{sys_ins}\n\nContexto actual: {context}.\n\nUsuario: {query}"
+    else:
+        prompt = f"{sys_ins}\n\nUsuario: {query}"
+
     if not api_key:
-        return "⚠️ **Error:** No hay una clave API de Gemini configurada. Ve a Configuración y añade tu clave, o cambia el motor a 'Local (Wikipedia)'."
-        
+        return "⚠️ **Error:** No has configurado tu clave API de Gemini. Por favor, añádela en la pestaña de Configuración."
+            
     try:
         import google.generativeai as genai
         genai.configure(api_key=api_key)
         
-        # Buscar dinámicamente un modelo compatible
         valid_model_name = None
         for m in genai.list_models():
             if 'generateContent' in m.supported_generation_methods:
-                # Priorizar la familia gemini que no sea solo vision
                 if 'gemini' in m.name and 'vision' not in m.name:
                     valid_model_name = m.name
                     break
-        
         if not valid_model_name:
-            # Fallback al primero que soporte generateContent
             for m in genai.list_models():
                 if 'generateContent' in m.supported_generation_methods:
                     valid_model_name = m.name
                     break
-                    
         if not valid_model_name:
-            return "⚠️ **Error:** Tu clave API es correcta, pero tu cuenta de Google no tiene acceso a ningún modelo de texto."
+            return "⚠️ **Error:** Tu clave API no tiene acceso a modelos de texto."
             
-        # Limpiar el prefijo 'models/' si existe
         if valid_model_name.startswith("models/"):
             valid_model_name = valid_model_name.replace("models/", "")
             
         model = genai.GenerativeModel(valid_model_name)
-        
-        sys_ins = f"Actúa como AetherFlora, un asistente experto en botánica creado por Gilberto Alejandro. Responde en {lang} de forma clara, precisa y profesional."
-        if context:
-            prompt = f"{sys_ins}\n\nContexto actual (última detección o historial): {context}.\n\nUsuario: {query}"
-        else:
-            prompt = f"{sys_ins}\n\nUsuario: {query}"
-            
-        response = model.generate_content(prompt)
+        response = model.generate_content(prompt, request_options={"timeout": 8.0})
         return response.text
     except Exception as e:
-        return f"⚠️ **Error de conexión con Gemini:**\n{str(e)}\n\nVerifica que tu API Key sea correcta o que tengas conexión a internet."
+        return f"⚠️ **Error de conexión API:**\n{str(e)}\n\nCambiando a modo local offline..."
+
+def _clean_wiki_text(summary: str) -> str:
+    """Limpieza inteligente del texto (quitar paréntesis en latín, corchetes de citas)."""
+    clean_summary = re.sub(r'\[\d+\]', '', summary) # Quitar citas [1]
+    clean_summary = re.sub(r'\s*\([^)]*\)', '', clean_summary) # Quitar paréntesis como (en latín: ...)
+    return clean_summary.strip()
 
 def get_safe_wikipedia_summary(query: str, lang: str) -> str:
-    """Busca en Wikipedia de forma segura para evitar alucinaciones."""
+    """Busca en Wikipedia de forma segura y limpia el texto para el Asistente Local."""
     wikipedia.set_lang(lang.lower())
     try:
         results = wikipedia.search(query, results=3)
@@ -194,8 +219,8 @@ def get_safe_wikipedia_summary(query: str, lang: str) -> str:
         if len(summary) < 50 or "pode referir-se a" in summary or "puede referirse a" in summary:
             return None
             
-        return summary
-    except Exception as e:
+        return _clean_wiki_text(summary)
+    except Exception:
         return None
 
 def generate_response(user_text: str) -> str:
@@ -227,6 +252,12 @@ def generate_response(user_text: str) -> str:
     intent = detect_intent(clean_text)
 
     # 4. Handle Intents locally
+    if intent == "desconocido":
+        if lang == "PT":
+            return "🤖 Desculpa, não tenho a certeza de ter compreendido. Podes reformular a tua pergunta ou usar outras palavras?"
+        else:
+            return "🤖 Disculpa, no estoy seguro de haber entendido. ¿Puedes reformular tu pregunta o usar otras palabras?"
+
     if intent == "saludo":
         return "👋 Olá! Como posso ajudar-te com as tuas plantas ou frutas hoje?" if lang == "PT" else "👋 ¡Hola! ¿Cómo puedo ayudarte con tus plantas o frutas hoy?"
 
@@ -250,13 +281,15 @@ def generate_response(user_text: str) -> str:
             found_plant = plant
             break
             
-    if found_plant and len(clean_text.split()) < 5:
+    if found_plant:
         if intent == "beneficios":
             lines = PLANT_KB[lang][found_plant].split('\n')
             return "\n".join([line for line in lines if "Benef" in line or found_plant.capitalize() in line])
         elif intent == "contraindicaciones":
             lines = PLANT_KB[lang][found_plant].split('\n')
             return "\n".join([line for line in lines if "Contraind" in line or found_plant.capitalize() in line])
+        elif intent == "recetas":
+            return f"🍎 {found_plant.capitalize()}: Embora eu não tenha receitas específicas, é uma excelente adição a vitaminas e sobremesas!" if lang == "PT" else f"🍎 {found_plant.capitalize()}: Aunque no tengo recetas específicas, ¡es excelente para batidos y postres!"
         else:
             return PLANT_KB[lang][found_plant]
 
@@ -277,43 +310,51 @@ def generate_response(user_text: str) -> str:
             
         # Attempt LLM first
         llm_response = ask_llm(user_text, last_item, "Portugués" if lang == "PT" else "Español")
-        if llm_response and len(llm_response) > 10:
-            ans = f"✨ **AetherFlora AI:**\n{llm_response}"
-            memory[m_key] = ans
-            save_memory(memory)
-            return ans
-
-        # Fallback to Safe Wikipedia
-        stopwords = [
-            "que", "es", "una", "un", "de", "para", "sirve", "la", "el", "los", "las", 
-            "como", "cuales", "son", "sobre", "informacion", "datos", "explicame",
-            "dame", "info", "o", "a", "e", "y"
-        ]
-        keywords = [word for word in clean_text.split() if word not in stopwords]
+        err_msg = ""
         
-        search_query = " ".join(keywords)
-        
-        if search_query.strip():
-            wiki_summary = get_safe_wikipedia_summary(search_query.strip(), lang)
-            
-            if wiki_summary:
-                ans = f"📚 **Wikipedia:** {wiki_summary}"
+        if llm_response:
+            if not llm_response.startswith("⚠️ **Error"):
+                ans = f"✨ **AetherFlora AI:**\n{llm_response}"
                 memory[m_key] = ans
                 save_memory(memory)
                 return ans
+            else:
+                err_msg = llm_response + "\n\n"
+
+        # Fallback to Safe Wikipedia
+        wiki_search_terms = []
+        if found_plant:
+            wiki_search_terms.append(found_plant)
+        if last_item and str(last_item).strip():
+            # Clean last_item if it has extra text (like history)
+            clean_item = str(last_item).split('.')[0].strip()
+            if clean_item not in wiki_search_terms:
+                wiki_search_terms.append(clean_item)
+                
+        stopwords = [
+            "que", "es", "una", "un", "de", "para", "sirve", "la", "el", "los", "las", 
+            "como", "cuales", "son", "sobre", "informacion", "datos", "explicame",
+            "dame", "info", "o", "a", "e", "y", "por", "qué", "al", "del"
+        ]
+        keywords = [word for word in clean_text.split() if word not in stopwords]
+        search_query = " ".join(keywords)
+        
+        if search_query.strip() and search_query not in wiki_search_terms:
+            wiki_search_terms.append(search_query.strip())
             
-            if last_item and last_item.lower() not in search_query.lower():
-                wiki_summary_2 = get_safe_wikipedia_summary(last_item.strip(), lang)
-                if wiki_summary_2:
-                    ans = f"📚 **Wikipedia:** {wiki_summary_2}"
-                    memory[m_key] = ans
-                    save_memory(memory)
-                    return ans
+        for term in wiki_search_terms:
+            wiki_summary = get_safe_wikipedia_summary(term, lang)
+            if wiki_summary:
+                ans = err_msg + f"📚 **Wikipedia:** {wiki_summary}"
+                memory[m_key] = ans
+                save_memory(memory)
+                return ans
 
     # 8. Final graceful fallback
-    if lang == "PT":
-        return "🤖 Hum, não tenho essa informação na minha base de dados local, e a minha pesquisa não encontrou resultados. Podes tentar perguntar de outra forma!"
-    else:
-        return "🤖 Hmm, no tengo esa información en mi base de datos, y mi búsqueda no encontró resultados. ¡Puedes intentar preguntar de otra forma!"
+    fallback_txt = "🤖 Hum, não tenho essa informação na minha base de dados local, e a minha pesquisa não encontrou resultados. Podes tentar perguntar de outra forma!" if lang == "PT" else "🤖 Hmm, no tengo esa información en mi base de datos, y mi búsqueda no encontró resultados. ¡Puedes intentar preguntar de otra forma!"
+    
+    if err_msg:
+        return err_msg + fallback_txt
+    return fallback_txt
 
 

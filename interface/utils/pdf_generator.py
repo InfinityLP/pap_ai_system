@@ -3,6 +3,8 @@ import datetime
 from fpdf import FPDF
 from core.system_state import SYSTEM_STATE
 from reasoning.smart_response import ask_llm
+import matplotlib
+matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from collections import Counter
 import threading
@@ -13,8 +15,16 @@ def create_pie_chart(history_items, filepath):
     names = [item[0] for item in history_items]
     counts = Counter(names)
     
-    labels = list(counts.keys())
-    sizes = list(counts.values())
+    # Agrupar menores en "Otros" si hay muchos
+    most_common = counts.most_common(5)
+    others_count = sum(count for name, count in counts.items() if name not in dict(most_common))
+    
+    final_counts = dict(most_common)
+    if others_count > 0:
+        final_counts["Otros"] = others_count
+        
+    labels = list(final_counts.keys())
+    sizes = list(final_counts.values())
     
     # Custom colors matching AetherFlora UI
     colors = ['#00F5D4', '#8B5CF6', '#F15BB5', '#FEE440', '#00BBF9', '#9B5DE5']
@@ -52,15 +62,21 @@ class AetherPDF(FPDF):
 
 def generate_advanced_pdf(app_name, history_items, last_preds, export_mode, file_path):
     pdf = AetherPDF()
-    pdf.set_auto_page_break(auto=True, margin=15)
+    pdf.set_auto_page_break(auto=False, margin=15)
     pdf.add_page()
     lang = SYSTEM_STATE.get("language", "PT")
     
-    pdf.set_y(15)
-    pdf.set_font("Arial", "B", 22)
+    pdf.set_y(10)
+    pdf.set_font("Arial", "B", 24)
     pdf.set_text_color(0, 245, 212)
-    title_str = f"{app_name} - Analytics Pro"
+    title_str = f"CERTIFICADO DE ANALISIS OFICIAL" if lang != "PT" else "CERTIFICADO DE ANALISE OFICIAL"
     pdf.cell(0, 10, title_str.encode('latin-1', 'replace').decode('latin-1'), ln=True, align="C")
+    
+    pdf.set_font("Arial", "B", 10)
+    pdf.set_text_color(150, 150, 150)
+    pdf.cell(0, 6, f"Sistema Emisor: {app_name} V6.4 (PRO Vision)", ln=True, align="C")
+    pdf.cell(0, 6, f"Fecha de Emisión: {datetime.datetime.now().strftime('%d/%m/%Y %H:%M:%S')}", ln=True, align="C")
+    pdf.ln(5)
     
     # Project Summary
     pdf.set_y(30)
@@ -72,23 +88,33 @@ def generate_advanced_pdf(app_name, history_items, last_preds, export_mode, file
     os.makedirs("data", exist_ok=True)
     
     if export_mode == "last" and last_preds:
-        pdf.rect(15, 50, 180, 220, "F")
-        pdf.set_y(60)
+        pdf.rect(15, 60, 180, 200, "F")
+        pdf.set_y(65)
         pdf.set_font("Arial", "B", 16)
         pdf.set_text_color(245, 248, 248)
-        title = "RESULTADOS DA ANALISE" if lang == "PT" else "RESULTADOS DEL ANALISIS"
+        title = "RESULTADOS DA ANALISE" if lang == "PT" else "REPORTE DE CLASIFICACION"
         pdf.cell(0, 10, title.encode('latin-1', 'replace').decode('latin-1'), ln=True, align="C")
         
         main_obj = SYSTEM_STATE.get('last_image', 'Desconocido').upper()
         pdf.set_font("Arial", "B", 12)
         pdf.set_text_color(139, 92, 246)
-        pdf.cell(0, 10, f"Objeto Principal: {main_obj}".encode('latin-1', 'replace').decode('latin-1'), ln=True, align="C")
+        pdf.cell(0, 10, f"Objeto Detectado: {main_obj}".encode('latin-1', 'replace').decode('latin-1'), ln=True, align="C")
         
-        img_path = "data/last_snap.png"
-        y_offset = 90
-        if os.path.exists(img_path):
+        # Uso correcto de la imagen escaneada en tiempo real
+        img_path = SYSTEM_STATE.get("last_image_path", "data/last_snap.png")
+        y_offset = 100
+        if img_path and os.path.exists(img_path):
             try:
-                pdf.image(img_path, x=65, y=90, w=80)
+                from PIL import Image
+                with Image.open(img_path) as im:
+                    im.thumbnail((300, 200), getattr(Image, 'Resampling', Image).LANCZOS)
+                    thumb_path = "data/pdf_thumb.jpg"
+                    im.save(thumb_path, "JPEG")
+                
+                # Add a stylish border behind the image
+                pdf.set_fill_color(0, 245, 212)
+                pdf.rect(63, 98, 84, 64, "F")
+                pdf.image(thumb_path, x=65, y=100, w=80, h=60)
                 y_offset = 180
             except Exception:
                 pass
@@ -106,7 +132,7 @@ def generate_advanced_pdf(app_name, history_items, last_preds, export_mode, file
         pdf.set_text_color(0, 245, 212)
         pdf.cell(0, 8, "Insight Técnico:", ln=True, align="C")
         
-        insight_text = f"El sistema de visión artificial MobileNetV2 detectó '{main_obj.lower()}' con un nivel de confianza del {int(last_preds[0][1]*100)}%. Este es el resultado más preciso obtenido de las características extraídas de la imagen." if lang != "PT" else f"O sistema de visão artificial detectou '{main_obj.lower()}' com uma confiança de {int(last_preds[0][1]*100)}%. Este é o resultado mais provável."
+        insight_text = f"El sistema de visión artificial YOLOv8 + EfficientNet detectó '{main_obj.lower()}' con un nivel de confianza del {int(last_preds[0][1]*100)}%. Este es el resultado más preciso obtenido de las características extraídas de la imagen." if lang != "PT" else f"O sistema de visão artificial detectou '{main_obj.lower()}' com uma confiança de {int(last_preds[0][1]*100)}%. Este é o resultado mais provável."
         pdf.set_font("Arial", size=10)
         pdf.set_text_color(148, 163, 184)
         pdf.multi_cell(0, 5, insight_text.encode('latin-1', 'replace').decode('latin-1'), align="C")
@@ -145,16 +171,25 @@ def generate_advanced_pdf(app_name, history_items, last_preds, export_mode, file
         top_item_count = sum([1 for h in history_items if h[0] == top_item_name])
         pct_top = (top_item_count / len(history_items)) * 100 if history_items else 0
         
-        insight_text = f"Basado en {len(history_items)} escaneos registrados, el objeto predominante es '{top_item_name}' ({int(pct_top)}% de las capturas). Esto indica una alta frecuencia de interacción con esta categoría en la sesión actual, validando la estabilidad del modelo de visión artificial (MobileNetV2/EfficientNet) frente a este objetivo." if lang != "PT" else f"Com base em {len(history_items)} análises, o objeto predominante é '{top_item_name}' ({int(pct_top)}% das capturas). Isto indica uma alta frequência de interação com esta categoria, validando a estabilidade do modelo de IA (MobileNetV2) para este alvo."
+        insight_text = f"Basado en {len(history_items)} escaneos registrados, el objeto predominante es '{top_item_name}' ({int(pct_top)}% de las capturas). Esto indica una alta frecuencia de interacción con esta categoría en la sesión actual, validando la estabilidad del modelo de visión artificial (EfficientNet_B0) frente a este objetivo." if lang != "PT" else f"Com base em {len(history_items)} análises, o objeto predominante é '{top_item_name}' ({int(pct_top)}% das capturas). Isto indica uma alta frequência de interação com esta categoria, validando a estabilidade do modelo de IA (EfficientNet_B0) para este alvo."
         
         pdf.set_font("Arial", size=10)
         pdf.set_text_color(148, 163, 184)
         pdf.multi_cell(0, 5, insight_text.encode('latin-1', 'replace').decode('latin-1'), align="C")
 
 
-    pdf.set_y(275)
+    # Firmas
+    pdf.set_y(260)
+    pdf.set_draw_color(100, 100, 100)
+    pdf.line(70, 260, 140, 260)
+    pdf.set_y(262)
     pdf.set_font("Arial", "I", 9)
     pdf.set_text_color(100, 100, 100)
-    pdf.cell(0, 10, f"Data: {datetime.datetime.now().strftime('%Y-%m-%d %H:%M')}", ln=True, align="C")
+    pdf.cell(0, 6, "Validador AetherFlora AI", ln=True, align="C")
+    
+    pdf.set_y(275)
+    pdf.set_font("Arial", "I", 8)
+    pdf.cell(0, 6, f"Generado en Modo Automático - UUID: {datetime.datetime.now().timestamp()}", ln=True, align="C")
+    pdf.cell(0, 6, f"Pag. 1/1", ln=True, align="C")
     
     pdf.output(file_path)

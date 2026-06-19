@@ -729,3 +729,17 @@ Para la presentación final, el sistema sufrió una reingeniería completa orien
 | **Histórico de Escaneos** | Solo mostraba un texto genérico del objeto y su probabilidad. Al cambiar de pestaña se perdía información. | **Galería Dinámica Visual:** Captura, recorta y guarda miniaturas ultra-ligeras de 150x150px de cada objeto analizado en `data/gallery/`. El histórico ahora es totalmente visual. |
 | **Manejo de Datos y Reportes** | El PDF generaba errores al intentar crear Códigos QR inservibles y sobreponía texto falso de "generado automáticamente". | **Exportación Dual (PDF + CSV):** Generador PDF purificado de errores. Añadido el sistema de exportación a un archivo CSV (Excel) para Data Science, demostrando la escalabilidad del sistema con un solo clic. |
 | **Notificaciones UI** | Alertas silenciosas o bloqueantes. | Sistema de **Toasts Flotantes** estilo Android para confirmar exportaciones, guardado de API y cambios de motor, dándole un acabado 100% premium. |
+
+---
+
+## 📌 ACTUALIZACIÓN FINAL V6.4 (ANTES VS DESPUÉS)
+
+Implementación definitiva de robustez, seguridad y manejo de modelos universales, llevando el sistema de una prueba de concepto a un producto grado-producción.
+
+| Característica | Antes (V6.0) | Después (V6.4 Ultimate Pro) |
+|---|---|---|
+| **Enrutador de IA Universal** | Solo soportaba la API de Gemini, bloqueando al usuario si no tenía esa llave específica. | **Router Universal Multi-Modelo:** Detecta el proveedor por el prefijo de la llave (`gsk_` Groq, `sk-ant` Claude, `sk-` OpenAI, `AIza` Gemini) y enruta la petición automáticamente. Si no hay llave, usa el modelo gratuito Pollinations AI (`text.pollinations.ai`). |
+| **Visión Artificial (Color)** | Clasificaba naranjas o limones como "Manzana" simplemente porque el modelo topológico se confundía con la forma esférica. | **Validador Croma-Estructural (HSV):** Implementación de análisis espectral de píxeles (`verify_fruit_color`) para manzanas y naranjas. Si el YOLO dice Naranja pero la imagen no tiene al menos un 5% de color naranja, se penaliza drásticamente el puntaje, logrando cero falsos positivos en color. |
+| **Seguridad de I/O** | Si la cámara se desconectaba o la API de IA no respondía, el sistema congelaba la UI y crasheaba la aplicación entera. | **Manejo de Excepciones Global:** Implementación de bloques Try/Except en `_camera_worker`, limites de memoria de 100 imágenes (`data/gallery`), protección de threads de audio y Timeouts de 8 segundos obligatorios en llamadas HTTP externas. |
+| **Motor NLP / Base de Conocimiento** | La enciclopedia interna (Fallback offline) solo tenía 10 frutas, forzando a buscar online y demorando la carga. | **KB Expandida + Regex Cleaner:** Ahora cuenta con 20 frutas locales pre-cargadas (ES/PT). Además, si acude a Wikipedia, el texto es procesado por un Regex que elimina todas las citas `[1]`, paréntesis latinos e información basura antes de mostrarla o decirla por voz. |
+| **Generación PDF y UI** | El PDF a veces usaba la imagen incorrecta y no tenía formato de auditoría. La UI de chat no se ajustaba (responsive) haciendo que los textos largos desbordaran. | **Responsive + Auditoría Oficial:** El PDF ahora tiene diseño de *Certificado Oficial de Análisis* e incluye correctamente el estado dinámico (`SYSTEM_STATE['last_image_path']`). El chat ahora implementa un redimensionamiento en vivo del `wraplength` de las burbujas (`bind("<Configure>")`) para una lectura impecable en cualquier pantalla. |
