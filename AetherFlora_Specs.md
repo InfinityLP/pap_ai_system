@@ -127,10 +127,11 @@ Usuario → [Interfaz GUI] → [Módulo de Visión] → Top 3 Resultados
 │   ├── __init__.py
 │   ├── system_state.py                Estado global (idioma, última imagen, predicciones)
 │   └── memory.json                    Memoria persistente del core
-├── data/                              💾 Datos de sesión
+├── data/                              💾 Datos de sesión e Inteligencia Local
+│   ├── knowledge_base.json            Base de Conocimiento estática (Zero-DB)
+│   ├── config.json                    Configuración global y persistencia GDPR
 │   ├── chat_memory.json               Memoria aprendida del chatbot
-│   ├── last_snap.png                  Última captura de cámara
-│   └── temp_capture.jpg               Imagen temporal
+│   └── last_snap.png                  Última captura de cámara
 ├── datasets/                          📁 Datos de entrenamiento
 │   └── Fruit-Images-Dataset/          Dataset Kaggle (Training/ + Test/)
 ├── interface/                         🖥️ Interfaz Gráfica
@@ -144,8 +145,8 @@ Usuario → [Interfaz GUI] → [Módulo de Visión] → Top 3 Resultados
 │   └── text_preprocess.py             Normalización de texto
 ├── reasoning/                         🧩 Motor de Razonamiento
 │   ├── __init__.py
-│   ├── smart_response.py              Pipeline de respuesta inteligente (229 líneas)
-│   └── chat_memory.json               Caché de respuestas aprendidas
+│   ├── smart_response.py              Pipeline de respuesta inteligente (Logs + Locks)
+│   └── voice_engine.py                Motor TTS para lectura de respuestas
 ├── vision/                            👁️ Visión Artificial
 │   ├── __init__.py
 │   ├── predict.py                     Pipeline de predicción (241 líneas)
@@ -162,6 +163,19 @@ Usuario → [Interfaz GUI] → [Módulo de Visión] → Top 3 Resultados
 ├── Sprint_Documentation.md            Documentación de sprints
 └── AetherFlora_Specs.md               Este archivo (especificaciones)
 ```
+
+---
+
+## 📌 
+
+### Robustez y Estándar Académico (Grado Tesis)
+
+El sistema ha sido blindado para garantizar una ejecución impecable sin dependencias de infraestructura externa:
+
+1. **Zero-DB (100% Portable):** En lugar de requerir SQL o MongoDB, toda la persistencia (Configuración, Memoria del Chat y la Base de Conocimientos Botánica) opera sobre esquemas `.json` ligeros y estáticos cargados en memoria.
+2. **Concurrencia Segura (Thread-Safe):** La inicialización de modelos de inferencia pesados (YOLO, EfficientNet, NLP, Detección IA) está envuelta en bloqueos de hilo (`threading.Lock()`). Esto evita fugas de RAM y crashes al realizar múltiples consultas simultáneas desde la UI.
+3. **Manejo Estricto de Errores e I/O:** No existen "fallos silenciosos". Todo error I/O se canaliza mediante un `Logger` global. Además, la aplicación sobreescribe el evento `WM_DELETE_WINDOW` garantizando que hilos secundarios y webcams se liberen (Graceful Shutdown) siempre.
+4. **GDPR y Privacidad:** El uso del feed en vivo de la cámara pide consentimiento explícito del usuario y registra esta decisión persistentemente en `config.json`.
 
 ---
 
