@@ -429,7 +429,8 @@ class App(ctk.CTk, AppTabsMixin):
             img = Image.open(p)
             img.thumbnail((150, 150), getattr(Image, 'Resampling', Image).LANCZOS)
             img.save(gallery_path, "JPEG")
-        except:
+        except Exception as e:
+            logging.warning(f"Error thumbnailing scan: {e}")
             gallery_path = p
             
         def _cleanup_gallery():
@@ -438,8 +439,8 @@ class App(ctk.CTk, AppTabsMixin):
                 files.sort(key=os.path.getctime)
                 while len(files) > 100:
                     os.remove(files.pop(0))
-            except:
-                pass
+            except Exception as e:
+                logging.warning(f"Error cleaning gallery: {e}")
         threading.Thread(target=_cleanup_gallery, daemon=True).start()
         
         if len(self.history_items) >= 500:

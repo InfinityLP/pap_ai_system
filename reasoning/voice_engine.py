@@ -59,5 +59,7 @@ def stop_audio():
         try:
             _audio_queue.get_nowait()
             _audio_queue.task_done()
-        except:
+        except Exception as e:
+            import logging
+            logging.debug(f"Audio queue clear exception: {e}")
             pass

@@ -522,8 +522,9 @@ class AppTabsMixin:
                     from PIL import Image
                     thumb = ctk.CTkImage(Image.open(img_path), size=(50, 50))
                     ctk.CTkLabel(f, image=thumb, text="").place(x=10, rely=0.5, anchor="w")
-                except:
-                    pass
+                except Exception as e:
+                    import logging
+                    logging.warning(f"Error thumbnail history: {e}")
                     
             text_x = 70 if img_path else 20
             ctk.CTkLabel(
@@ -633,11 +634,12 @@ class AppTabsMixin:
         if not SYSTEM_STATE.get("gemini_api_key"):
             try:
                 import json
-                with open("data/config.json", "r") as f:
+                with open(os.path.join(BASE_DIR, "data", "config.json"), "r") as f:
                     data = json.load(f)
                     SYSTEM_STATE["gemini_api_key"] = data.get("gemini_api_key", "")
-            except:
-                pass
+            except Exception as e:
+                import logging
+                logging.warning(f"Error reading gemini_api_key config: {e}")
 
         api_entry = ctk.CTkEntry(
             apif,
