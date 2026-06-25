@@ -1,9 +1,9 @@
 # 🌿 AetherFlora AI — Documentación para Presentación PowerPoint
 
-> **Versión:** 6.0 PRO Stable Ultimate
+> **Versión:** 6.4 PRO Vision (Clean Code / Thesis Grade)
 > **Autor:** Gilberto Alejandro Otaño González  
 > **Localización:** Portugal, 2026  
-> **Estado:** Producción Local (Desktop)
+> **Estado:** Producción Local Portable (Zero-DB, Thread-Safe)
 
 ---
 
@@ -77,7 +77,8 @@ Servir como herramienta de diagnóstico inteligente para:
 | **Búsqueda de Conocimiento** | `wikipedia-api` | Búsqueda en tiempo real en Wikipedia (PT/ES) como fallback seguro |
 | **Generación de PDF** | `fpdf2` | Reportes técnicos profesionales con colores del sistema |
 | **Persistencia** | `JSON` (archivos locales) | Memoria de chat, estado del sistema, aprendizaje autónomo |
-| **Concurrencia** | `threading` (módulo estándar) | Multi-threading para UI no bloqueante durante inferencia |
+| **Concurrencia** | `threading` (módulo estándar) | Multihilos y bloqueos (`threading.Lock`) en modelos y memoria para operaciones IO seguras |
+| **Arquitectura UI** | `CustomTkinter` | Vistas particionadas (`app_tabs.py`) y Cierre Seguro (`WM_DELETE_WINDOW`) |
 
 ### Archivo `requirements.txt` Actual
 ```
@@ -93,18 +94,18 @@ ultralytics, transformers, wikipedia, scikit-learn
 
 ```
 ┌──────────────────────────────────────────────────────────┐
-│                    AetherFlora AI v4.0                    │
+│                AetherFlora AI v6.4 PRO Vision             │
 ├──────────────┬───────────────┬────────────────────────────┤
-│  FRONTEND    │  PROCESAMIENTO│  DATOS                     │
+│  FRONTEND    │  PROCESAMIENTO│  DATOS (Portables)         │
 │  /interface  │  /vision      │  /data                     │
-│  app.py      │  predict.py   │  chat_memory.json          │
-│  (1295 líneas│  ai_detector  │  last_snap.png             │
-│   CustomTktr)│  train_tfr.py │  gallery/ (miniaturas)     │
+│  app.py      │  predict.py   │  knowledge_base.json       │
+│  app_tabs.py │  ai_detector  │  config.json (GDPR)        │
+│  ui_constants│  train_tfr.py │  last_snap.png             │
 ├──────────────┼───────────────┼────────────────────────────┤
 │  NLP         │  RAZONAMIENTO │  NÚCLEO                    │
 │  /nlp        │  /reasoning   │  /core                     │
 │  intent_model│  smart_resp.  │  system_state.py           │
-│  text_prepro.│  (280 líneas) │  api_key.txt (Google)      │
+│  text_prepro.│  (hilos / lock│  (Logger, Rutas Globales)  │
 └──────────────┴───────────────┴────────────────────────────┘
 ```
 

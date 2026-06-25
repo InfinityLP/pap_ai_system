@@ -1,23 +1,27 @@
 import torch
 from PIL import Image
 from transformers import pipeline
+import threading
+import logging
 
 # We use a lightweight open-source model from Hugging Face for AI image detection
 # Model: dima806/ai-generated-image-detection
 # It returns labels like "Real" or "Fake" / "AI"
 
 _detector_pipeline = None
+_detector_lock = threading.Lock()
 
 def get_detector():
     global _detector_pipeline
-    if _detector_pipeline is None:
-        try:
-            device = 0 if torch.cuda.is_available() else -1
-            _detector_pipeline = pipeline("image-classification", model="dima806/ai-generated-image-detection", device=device)
-        except Exception as e:
-            print(f"Error loading AI detector: {e}")
-            return None
-    return _detector_pipeline
+    with _detector_lock:
+        if _detector_pipeline is None:
+            try:
+                device = 0 if torch.cuda.is_available() else -1
+                _detector_pipeline = pipeline("image-classification", model="dima806/ai-generated-image-detection", device=device)
+            except Exception as e:
+                logging.error(f"Error loading AI detector: {e}")
+                return None
+        return _detector_pipeline
 
 def detect_ai_image(image_path: str) -> float:
     """
@@ -46,5 +50,5 @@ def detect_ai_image(image_path: str) -> float:
                 
         return float(ai_score)
     except Exception as e:
-        print(f"Error during AI detection: {e}")
+        logging.error(f"Error during AI detection: {e}")
         return -1.0

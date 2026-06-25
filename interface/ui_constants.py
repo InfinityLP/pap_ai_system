@@ -10,18 +10,22 @@ C_SUCCESS = "#22C55E"
 C_WARN = "#F59E0B"
 C_DANGER = "#EF4444"
 
+# Nuevos tokens extraidos (antes hardcodeados)
+C_CAM_OFF = "#B33939"
+C_HOVER_DARK = "#1A252E"
+C_HOVER_VIOLET = "#7C3AED"
+
 import json
 import os
+import logging
+from core.system_state import SYSTEM_STATE, BASE_DIR
 
 T = {}
 try:
-    _base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    with open(os.path.join(_base, "data", "ui_locales.json"), "r", encoding="utf-8") as f:
+    with open(os.path.join(BASE_DIR, "data", "ui_locales.json"), "r", encoding="utf-8") as f:
         T = json.load(f)
 except Exception as e:
-    print(f"Error loading UI locales: {e}")
-
-from core.system_state import SYSTEM_STATE
+    logging.error(f"Error loading UI locales: {e}")
 
 def t(key):
     lang = SYSTEM_STATE.get("language", "PT")

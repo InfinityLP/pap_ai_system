@@ -7,9 +7,11 @@ import torch
 import os
 import cv2
 import numpy as np
+import threading
+import logging
 from torchvision import transforms, models
 from PIL import Image
-from core.system_state import SYSTEM_STATE
+from core.system_state import SYSTEM_STATE, BASE_DIR
 
 try:
     from ultralytics import YOLO
@@ -17,12 +19,29 @@ except ImportError:
     YOLO = None
 
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
-BASE_DIR = os.path.dirname(__file__)
+
+# Constantes de Detección Visual (HSV y Umbrales)
+CONFIDENCE_THRESHOLD_YOLO = 0.6
+CONFIDENCE_THRESHOLD_CROP = 0.3
+IMG_TARGET_SIZE = (224, 224)
+
+# Rangos HSV
+HSV_RED_MIN_1 = np.array([0, 60, 60])
+HSV_RED_MAX_1 = np.array([10, 255, 255])
+HSV_RED_MIN_2 = np.array([160, 60, 60])
+HSV_RED_MAX_2 = np.array([180, 255, 255])
+HSV_ORANGE_MIN = np.array([10, 100, 100])
+HSV_ORANGE_MAX = np.array([25, 255, 255])
+HSV_YELLOW_MIN = np.array([20, 80, 100])
+HSV_YELLOW_MAX = np.array([35, 255, 255])
+HSV_WHITE_MIN = np.array([0, 0, 150])
+HSV_WHITE_MAX = np.array([180, 60, 255])
+
 
 # For generic classification fallback
 transform = transforms.Compose(
     [
-        transforms.Resize((224, 224)),
+        transforms.Resize(IMG_TARGET_SIZE),
         transforms.ToTensor(),
         transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225]),
     ]
@@ -55,21 +74,22 @@ import json
 
 _LOCALES = {}
 try:
-    with open(os.path.join(BASE_DIR, "..", "data", "locales.json"), "r", encoding="utf-8") as f:
+    with open(os.path.join(BASE_DIR, "data", "locales.json"), "r", encoding="utf-8") as f:
         _LOCALES = json.load(f)
-except Exception:
-    pass
+except Exception as e:
+    logging.error(f"Error loading locales: {e}")
 
 def _dominant_color_is_red(image: Image.Image) -> bool:
     try:
         img = cv2.cvtColor(np.array(image), cv2.COLOR_RGB2BGR)
         hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
-        mask1 = cv2.inRange(hsv, np.array([0, 60, 60]),   np.array([10, 255, 255]))
-        mask2 = cv2.inRange(hsv, np.array([160, 60, 60]), np.array([180, 255, 255]))
+        mask1 = cv2.inRange(hsv, HSV_RED_MIN_1, HSV_RED_MAX_1)
+        mask2 = cv2.inRange(hsv, HSV_RED_MIN_2, HSV_RED_MAX_2)
         red_pixels = cv2.countNonZero(mask1) + cv2.countNonZero(mask2)
         total = img.shape[0] * img.shape[1]
         return (red_pixels / total) > 0.08
-    except:
+    except Exception as e:
+        logging.warning(f"Error checking red color: {e}")
         return False
 
 def verify_fruit_color(clean_key: str, image: Image.Image) -> float:
@@ -80,30 +100,31 @@ def verify_fruit_color(clean_key: str, image: Image.Image) -> float:
         total = img.shape[0] * img.shape[1]
         
         if clean_key == "orange":
-            mask = cv2.inRange(hsv, np.array([10, 100, 100]), np.array([25, 255, 255]))
+            mask = cv2.inRange(hsv, HSV_ORANGE_MIN, HSV_ORANGE_MAX)
             ratio = cv2.countNonZero(mask) / total
             if ratio < 0.05:
                 return 0.2  # Penalización drástica si no hay naranja
         elif clean_key == "strawberry":
-            mask1 = cv2.inRange(hsv, np.array([0, 100, 100]), np.array([10, 255, 255]))
-            mask2 = cv2.inRange(hsv, np.array([160, 100, 100]), np.array([180, 255, 255]))
+            mask1 = cv2.inRange(hsv, HSV_RED_MIN_1, HSV_RED_MAX_1)
+            mask2 = cv2.inRange(hsv, HSV_RED_MIN_2, HSV_RED_MAX_2)
             ratio = (cv2.countNonZero(mask1) + cv2.countNonZero(mask2)) / total
             if ratio < 0.05:
                 return 0.3
         elif clean_key == "banana":
-            mask = cv2.inRange(hsv, np.array([20, 80, 100]), np.array([35, 255, 255]))
+            mask = cv2.inRange(hsv, HSV_YELLOW_MIN, HSV_YELLOW_MAX)
             ratio = cv2.countNonZero(mask) / total
             if ratio < 0.05:
                 return 0.5
         elif "apple" in clean_key:
             # Interior de manzana picada (blanco/amarillo claro)
-            mask_white = cv2.inRange(hsv, np.array([0, 0, 150]), np.array([180, 60, 255]))
+            mask_white = cv2.inRange(hsv, HSV_WHITE_MIN, HSV_WHITE_MAX)
             ratio = cv2.countNonZero(mask_white) / total
             if ratio > 0.2:
                 return 1.3 # Bonificación si es una manzana picada (mucho blanco)
                 
         return 1.0 # Multiplicador neutral
-    except Exception:
+    except Exception as e:
+        logging.warning(f"Error in verify_fruit_color: {e}")
         return 1.0
 
 from deep_translator import GoogleTranslator
@@ -136,23 +157,27 @@ _yolo_model = None
 _efficient_model = None
 _efficient_classes = None
 
-def load_model():
-    global _yolo_model, _efficient_model, _efficient_classes
-    if YOLO and _yolo_model is None:
-        try:
-            _yolo_model = YOLO("yolov8n.pt")
-        except:
-            pass
+_model_lock = threading.Lock()
 
-    if _efficient_model is None:
-        weights = models.EfficientNet_B0_Weights.IMAGENET1K_V1
-        model = models.efficientnet_b0(weights=weights)
-        model.to(DEVICE)
-        model.eval()
-        _efficient_model = model
-        _efficient_classes = weights.meta["categories"]
-        
-    return _efficient_model, _efficient_classes
+def load_model():
+    """Carga los modelos en memoria de forma segura (Thread-Safe)."""
+    global _yolo_model, _efficient_model, _efficient_classes
+    with _model_lock:
+        if YOLO and _yolo_model is None:
+            try:
+                _yolo_model = YOLO(os.path.join(BASE_DIR, "yolov8n.pt"))
+            except Exception as e:
+                logging.error(f"Error loading YOLO: {e}")
+
+        if _efficient_model is None:
+            weights = models.EfficientNet_B0_Weights.IMAGENET1K_V1
+            model = models.efficientnet_b0(weights=weights)
+            model.to(DEVICE)
+            model.eval()
+            _efficient_model = model
+            _efficient_classes = weights.meta["categories"]
+            
+        return _efficient_model, _efficient_classes
 
 def _classify_crop(model, classes, crop_img: Image.Image):
     tensor = transform(crop_img).unsqueeze(0).to(DEVICE)
@@ -181,7 +206,11 @@ def _classify_crop(model, classes, crop_img: Image.Image):
     raw = str(classes[idx]).lower().replace("_", " ")
     return raw, float(top3.values[0])
 
-def predict_image(model, classes, image_path: str):
+def predict_image(model: torch.nn.Module, classes: list, image_path: str) -> list[tuple[str, float]]:
+    """
+    Analiza una imagen utilizando YOLO para detección y EfficientNet para clasificación.
+    Evita doble lectura de disco convirtiendo el formato PIL a CV2 en memoria.
+    """
     image = Image.open(image_path).convert("RGB")
     lang = SYSTEM_STATE.get("language", "PT")
     
@@ -190,7 +219,7 @@ def predict_image(model, classes, image_path: str):
     # 1. Try YOLO detection if available
     if _yolo_model is not None:
         try:
-            cv_img = cv2.imread(image_path)
+            cv_img = cv2.cvtColor(np.array(image), cv2.COLOR_RGB2BGR)
             yolo_results = _yolo_model(cv_img, verbose=False)[0]
             
             for box in yolo_results.boxes:

@@ -9,16 +9,14 @@ import os
 import re
 import cv2
 import numpy as np
-import random
-import difflib
 import threading
 import datetime
 import unicodedata
 import wikipedia
 import requests
-import urllib.parse
+import logging
 
-from core.system_state import SYSTEM_STATE
+from core.system_state import SYSTEM_STATE, BASE_DIR
 from PIL import Image
 from vision.predict import load_model, predict_image as vision_predict_image
 from nlp.intent_model import detect_intent
@@ -40,62 +38,28 @@ def dominant_color(image: Image.Image) -> str:
     else:
         return "unknown"
 
-MEMORY_FILE = "data/chat_memory.json"
+MEMORY_FILE = os.path.join(BASE_DIR, "data", "chat_memory.json")
+KB_FILE = os.path.join(BASE_DIR, "data", "knowledge_base.json")
 _IN_MEMORY_CACHE = None
 _CACHE_LOCK = threading.Lock()
+_DISK_LOCK = threading.Lock()
+
+def _load_plant_kb() -> dict:
+    try:
+        with open(KB_FILE, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception as e:
+        logging.error(f"Error loading Knowledge Base: {e}")
+        return {}
+
+PLANT_KB = _load_plant_kb()
 
 def strip_accents(s):
     return "".join(
         c for c in unicodedata.normalize("NFD", s) if unicodedata.category(c) != "Mn"
     )
 
-# Expanded Local Knowledge Base (20 Fruits)
-PLANT_KB = {
-    "PT": {
-        "maça": "🍎 **Maçã:** Rica em fibras (pectina) e vitamina C. \n✅ **Benefícios:** Ajuda na digestão, controla o colesterol e promove a saúde do coração.\n⚠️ **Contraindicações:** Sementes contêm cianeto (não ingerir em grande quantidade).",
-        "banana": "🍌 **Banana:** Excelente fonte de potássio e carboidratos rápidos. \n✅ **Benefícios:** Energia rápida, previne cãibras musculares, ajuda na regulação do humor (triptofano).\n⚠️ **Contraindicações:** Alto índice glicêmico, diabéticos devem consumir com moderação.",
-        "laranja": "🍊 **Laranja:** Famosa pela Vitamina C e antioxidantes. \n✅ **Benefícios:** Reforça o sistema imunológico, ajuda na absorção de ferro.\n⚠️ **Contraindicações:** A acidez pode agravar gastrite e refluxo.",
-        "tomate": "🍅 **Tomate:** Rico em licopeno e antioxidantes. \n✅ **Benefícios:** Proteção cardiovascular, prevenção de certos tipos de câncer (próstata).\n⚠️ **Contraindicações:** Pode causar azia e refluxo em pessoas sensíveis.",
-        "pitahaya": "🌵 **Pitahaya (Fruta do Dragão):** Exótica e rica em antioxidantes e água. \n✅ **Benefícios:** Melhora o trânsito intestinal e hidrata a pele.\n⚠️ **Contraindicações:** Consumo excessivo pode ter leve efeito laxante.",
-        "pera": "🍐 **Pera:** Fruta doce e rica em fibras. \n✅ **Benefícios:** Hidratante, boa para o coração e regula o intestino.\n⚠️ **Contraindicações:** Excesso de frutose pode causar inchaço abdominal.",
-        "morango": "🍓 **Morango:** Baixo em calorias e rico em vitamina C. \n✅ **Benefícios:** Antioxidante poderoso, bom para a pele e imunidade.\n⚠️ **Contraindicações:** É um alergênico comum e frequentemente contém agrotóxicos.",
-        "abacaxi": "🍍 **Abacaxi (Ananás):** Contém bromelina, uma enzima digestiva. \n✅ **Benefícios:** Ajuda na digestão de proteínas, anti-inflamatório natural.\n⚠️ **Contraindicações:** Pode irritar aftas e piorar gastrite devido à acidez.",
-        "limao": "🍋 **Limão:** Cítrico desintoxicante. \n✅ **Benefícios:** Alcaliniza o corpo, estimula a digestão.\n⚠️ **Contraindicações:** Pode corroer o esmalte dentário se consumido puro com frequência.",
-        "manga": "🥭 **Manga:** Rica em vitamina A e betacaroteno. \n✅ **Benefícios:** Excelente para a visão e imunidade.\n⚠️ **Contraindicações:** Muito calórica e rica em açúcares.",
-        "figo": "🍈 **Figo:** Rico em fibras, cálcio e potássio. \n✅ **Benefícios:** Previne a prisão de ventre e fortalece os ossos.\n⚠️ **Contraindicações:** Pode atuar como laxante forte se consumido em excesso.",
-        "roma": "🔴 **Romã:** Um superalimento antioxidante. \n✅ **Benefícios:** Melhora a memória, combate a inflamação e protege o coração.\n⚠️ **Contraindicações:** Pode interagir com certos medicamentos para a pressão arterial.",
-        "pepino": "🥒 **Pepino:** Composto por 95% de água. \n✅ **Benefícios:** Altamente hidratante, bom para a pele e desintoxicação.\n⚠️ **Contraindicações:** Pode causar gases em algumas pessoas sensíveis.",
-        "pimento": "🫑 **Pimento:** Extremamente rico em vitamina C (mais que a laranja). \n✅ **Benefícios:** Excelente para a imunidade e metabolismo.\n⚠️ **Contraindicações:** A pele pode ser difícil de digerir para algumas pessoas.",
-        "ameixa": "🫐 **Ameixa:** Conhecida pelo seu efeito laxante natural (sorbitol). \n✅ **Benefícios:** Regula o intestino e é rica em antioxidantes.\n⚠️ **Contraindicações:** Excesso pode causar desconforto gástrico.",
-        "uva": "🍇 **Uva:** Rica em resveratrol (especialmente as escuras). \n✅ **Benefícios:** Antienvelhecimento natural, protege o sistema cardiovascular.\n⚠️ **Contraindicações:** Alto teor de açúcar e calórico.",
-        "melancia": "🍉 **Melancia:** Hidratante natural rico em licopeno. \n✅ **Benefícios:** Refrescante, ajuda na recuperação muscular pós-treino.\n⚠️ **Contraindicações:** Pode aumentar os níveis de açúcar no sangue rapidamente.",
-        "pessego": "🍑 **Pêssego:** Fruta suculenta rica em vitaminas A e C. \n✅ **Benefícios:** Mantém a pele saudável e apoia o sistema nervoso.\n⚠️ **Contraindicações:** A casca pode causar alergias cruzadas.",
-        "abobora": "🎃 **Abóbora:** Versátil e cheia de betacaroteno. \n✅ **Benefícios:** Excelente para a visão e fortalece a imunidade.\n⚠️ **Contraindicações:** Geralmente segura, mas sementes em excesso podem causar peso estomacal.",
-        "curgete": "🥒 **Curgete (Zucchini):** Baixíssima em calorias. \n✅ **Benefícios:** Ideal para perda de peso, fácil digestão e rica em água.\n⚠️ **Contraindicações:** Nenhuma relevante, excelente para todos."
-    },
-    "ES": {
-        "manzana": "🍎 **Manzana:** Rica en fibra (pectina) y vitamina C. \n✅ **Beneficios:** Ayuda a la digestión, controla el colesterol y promueve la salud del corazón.\n⚠️ **Contraindicaciones:** Las semillas contienen cianuro (no ingerir en grandes cantidades).",
-        "platano": "🍌 **Plátano:** Excelente fuente de potasio y energía. \n✅ **Beneficios:** Previene calambres, ayuda a la regulación del estado de ánimo.\n⚠️ **Contraindicaciones:** Alto índice glucémico, diabéticos deben moderarse.",
-        "naranja": "🍊 **Naranja:** Famosa por la Vitamina C. \n✅ **Beneficios:** Refuerza el sistema inmunológico.\n⚠️ **Contraindicaciones:** Su acidez puede agravar la gastritis.",
-        "tomate": "🍅 **Tomate:** Rico en licopeno. \n✅ **Beneficios:** Protección cardiovascular, prevención de problemas de próstata.\n⚠️ **Contraindicaciones:** Puede causar acidez o reflujo.",
-        "pitahaya": "🌵 **Pitahaya (Fruta del Dragón):** Exótica y rica en antioxidantes. \n✅ **Beneficios:** Mejora el tránsito intestinal.\n⚠️ **Contraindicaciones:** Consumo excesivo tiene efecto laxante.",
-        "pera": "🍐 **Pera:** Fruta dulce y rica en fibras. \n✅ **Beneficios:** Hidratante, buena para el corazón.\n⚠️ **Contraindicaciones:** Exceso de fructosa puede causar hinchazón.",
-        "fresa": "🍓 **Fresa:** Baja en calorías. \n✅ **Beneficios:** Antioxidante poderoso, buena para la piel.\n⚠️ **Contraindicaciones:** Alérgeno común.",
-        "pina": "🍍 **Piña:** Contiene bromelina. \n✅ **Beneficios:** Ayuda en la digestión de proteínas, antiinflamatorio.\n⚠️ **Contraindicaciones:** Puede irritar aftas o gastritis.",
-        "limon": "🍋 **Limón:** Cítrico desintoxicante. \n✅ **Beneficios:** Estimula la digestión.\n⚠️ **Contraindicaciones:** Corroe el esmalte dental si se abusa.",
-        "mango": "🥭 **Mango:** Rico en vitamina A. \n✅ **Beneficios:** Excelente para la visión.\n⚠️ **Contraindicaciones:** Muy calórico y alto en azúcar.",
-        "higo": "🍈 **Higo:** Rico en fibras, calcio y potasio. \n✅ **Beneficios:** Previene el estreñimiento y fortalece los huesos.\n⚠️ **Contraindicaciones:** Puede actuar como laxante fuerte si se come en exceso.",
-        "granada": "🔴 **Granada:** Un superalimento antioxidante. \n✅ **Beneficios:** Mejora la memoria, combate la inflamación y protege el corazón.\n⚠️ **Contraindicaciones:** Puede interactuar con ciertos medicamentos para la presión arterial.",
-        "pepino": "🥒 **Pepino:** Compuesto por un 95% de agua. \n✅ **Beneficios:** Altamente hidratante, bueno para la piel y desintoxicación.\n⚠️ **Contraindicaciones:** Puede causar gases en algunas personas sensibles.",
-        "pimiento": "🫑 **Pimiento:** Extremamente rico en vitamina C (más que la naranja). \n✅ **Beneficios:** Excelente para la inmunidad y el metabolismo.\n⚠️ **Contraindicaciones:** La piel puede ser difícil de digerir para algunas personas.",
-        "ciruela": "🫐 **Ciruela:** Conocida por su efecto laxante natural (sorbitol). \n✅ **Beneficios:** Regula el intestino y es rica en antioxidantes.\n⚠️ **Contraindicaciones:** El exceso puede causar malestar gástrico.",
-        "uva": "🍇 **Uva:** Rica en resveratrol (especialmente las oscuras). \n✅ **Beneficios:** Antienvejecimiento natural, protege el sistema cardiovascular.\n⚠️ **Contraindicaciones:** Alto contenido de azúcar y calorías.",
-        "sandia": "🍉 **Sandía:** Hidratante natural rico en licopeno. \n✅ **Beneficios:** Refrescante, ayuda en la recuperación muscular post-entrenamiento.\n⚠️ **Contraindicaciones:** Puede aumentar rápidamente los niveles de azúcar en la sangre.",
-        "melocoton": "🍑 **Melocotón:** Fruta jugosa rica en vitaminas A y C. \n✅ **Beneficios:** Mantiene la piel saludable y apoya el sistema nervioso.\n⚠️ **Contraindicaciones:** La piel (pelusa) puede causar alergias cruzadas.",
-        "calabaza": "🎃 **Calabaza:** Versátil y llena de betacaroteno. \n✅ **Beneficios:** Excelente para la visión y fortalece la inmunidad.\n⚠️ **Contraindicaciones:** Generalmente segura, pero muchas semillas pueden causar pesadez.",
-        "calabacin": "🥒 **Calabacín (Zucchini):** Bajísimo en calorías. \n✅ **Beneficios:** Ideal para pérdida de peso, fácil digestión y rico en agua.\n⚠️ **Contraindicaciones:** Ninguna relevante, excelente para todos."
-    }
-}
+# Base de Conocimiento cargada estáticamente desde JSON local
 
 IDENTITY_TRIGGERS = ["quem es", "quien eres", "who are you", "que es aetherflora", "que eres", "como te llamas"]
 GREETINGS = ["hola", "buenos dias", "hey", "olá", "bom dia"]
@@ -114,7 +78,8 @@ def load_memory():
         try:
             with open(MEMORY_FILE, "r", encoding="utf-8") as f:
                 _IN_MEMORY_CACHE = json.load(f)
-        except:
+        except Exception as e:
+            logging.error(f"Error reading chat memory: {e}")
             _IN_MEMORY_CACHE = {}
         return _IN_MEMORY_CACHE.copy()
 
@@ -125,12 +90,13 @@ def save_memory(memory):
         mem_copy = memory.copy()
     
     def _write_to_disk(mem_to_save):
-        os.makedirs(os.path.dirname(MEMORY_FILE), exist_ok=True)
-        try:
-            with open(MEMORY_FILE, "w", encoding="utf-8") as f:
-                json.dump(mem_to_save, f, ensure_ascii=False, indent=2)
-        except:
-            pass
+        with _DISK_LOCK:
+            os.makedirs(os.path.dirname(MEMORY_FILE), exist_ok=True)
+            try:
+                with open(MEMORY_FILE, "w", encoding="utf-8") as f:
+                    json.dump(mem_to_save, f, ensure_ascii=False, indent=2)
+            except Exception as e:
+                logging.error(f"Error saving chat memory: {e}")
                 
     threading.Thread(target=_write_to_disk, args=(mem_copy,), daemon=True).start()
 
@@ -151,8 +117,8 @@ def ask_llm(query: str, context: str, lang: str) -> str:
                     api_key = f.read().strip()
             if api_key:
                 SYSTEM_STATE["gemini_api_key"] = api_key
-        except Exception:
-            pass
+        except Exception as e:
+            logging.error(f"Error loading Gemini API key: {e}")
             
     sys_ins = f"Actúa como AetherFlora, un asistente experto en botánica creado por Gilberto Alejandro. Responde en {lang} de forma clara, precisa y profesional."
     if context:
@@ -220,7 +186,8 @@ def get_safe_wikipedia_summary(query: str, lang: str) -> str:
             return None
             
         return _clean_wiki_text(summary)
-    except Exception:
+    except Exception as e:
+        logging.error(f"Wikipedia search error: {e}")
         return None
 
 def generate_response(user_text: str) -> str:

@@ -2,9 +2,9 @@ import customtkinter as ctk
 import tkinter as tk
 from tkinter import filedialog, messagebox
 from PIL import Image, ImageTk
-import cv2, threading, time, os, datetime, re, json
+import cv2, threading, time, os, datetime, re, json, logging, sys
 from fpdf import FPDF
-from core.system_state import SYSTEM_STATE
+from core.system_state import SYSTEM_STATE, BASE_DIR
 from vision.predict import load_model, predict_image
 from reasoning.smart_response import generate_response
 from interface.ui_constants import *
@@ -36,8 +36,18 @@ class App(ctk.CTk, AppTabsMixin):
         self.camera_resolution = "640x480"
         self.grid_columnconfigure(1, weight=1)
         self.grid_rowconfigure(0, weight=1)
+        
+        self.protocol("WM_DELETE_WINDOW", self._on_closing)
+        
         self._show_splash()
         threading.Thread(target=self._init_backend, daemon=True).start()
+
+    def _on_closing(self):
+        logging.info("Graceful shutdown initiated.")
+        if self.is_camera_on:
+            self._stop_cam_silent()
+        self.destroy()
+        sys.exit(0)
 
     def _init_backend(self):
         """Initializes AI models and system backend components with pre-warming."""
@@ -269,8 +279,10 @@ class App(ctk.CTk, AppTabsMixin):
                     self.after(0, self._handle_cam_disconnect)
                     break
                 time.sleep(0.016)
-        except Exception:
-            self.after(0, self._handle_cam_disconnect)
+        except Exception as e:
+            logging.error(f"Camera worker error: {e}")
+            if self.winfo_exists():
+                self.after(0, self._handle_cam_disconnect)
         finally:
             if not self.is_camera_on and self.cap and self.cap.isOpened():
                 self.cap.release()
@@ -282,12 +294,31 @@ class App(ctk.CTk, AppTabsMixin):
 
     def _toggle_camera(self):
         """Toggles the webcam state and requests GDPR consent if first time."""
-        if getattr(self, "_gdpr_accepted", False) is False:
+        config_path = os.path.join(BASE_DIR, "data", "config.json")
+        gdpr_accepted = False
+        try:
+            if os.path.exists(config_path):
+                with open(config_path, "r") as f:
+                    gdpr_accepted = json.load(f).get("gdpr_accepted", False)
+        except Exception as e:
+            logging.warning(f"Failed to read config: {e}")
+            
+        if not gdpr_accepted:
             lang = SYSTEM_STATE.get("language", "PT")
             msg = "El sistema procesará tu imagen en vivo. Ningún dato personal es enviado a servidores de terceros.\n\n¿Aceptas activar la cámara?" if lang == "ES" else "O sistema processará a sua imagem ao vivo. Nenhum dado pessoal é enviado para servidores de terceiros.\n\nAceita ativar a câmara?"
             if not messagebox.askyesno("Privacidad (GDPR)", msg):
                 return
-            self._gdpr_accepted = True
+            try:
+                conf = {}
+                if os.path.exists(config_path):
+                    with open(config_path, "r") as f:
+                        conf = json.load(f)
+                conf["gdpr_accepted"] = True
+                os.makedirs(os.path.dirname(config_path), exist_ok=True)
+                with open(config_path, "w") as f:
+                    json.dump(conf, f)
+            except Exception as e:
+                logging.error(f"Failed to save GDPR config: {e}")
 
         if not self.is_camera_on:
             def _open_cam():
@@ -315,12 +346,13 @@ class App(ctk.CTk, AppTabsMixin):
             self.cap.release()
             self.cap = None
         if hasattr(self, "cam_badge") and self.cam_badge.winfo_exists():
-            self.cam_badge.configure(fg_color="#B33939")
+            self.cam_badge.configure(fg_color=C_CAM_OFF)
         if hasattr(self, "curr_cam_lbl") and self.curr_cam_lbl.winfo_exists():
             self.curr_cam_lbl.configure(text="CAM OFF", text_color="white")
         try:
-            self.cam_controls.grid_forget()
-        except:
+            if hasattr(self, "cam_controls") and self.cam_controls.winfo_exists():
+                self.cam_controls.grid_forget()
+        except Exception:
             pass
         if hasattr(self, "monitor_overlay") and self.monitor_overlay.winfo_exists():
             self.monitor_overlay.place(relx=0.5, rely=0.5, anchor="center")
@@ -337,8 +369,8 @@ class App(ctk.CTk, AppTabsMixin):
         if not self.cap or not hasattr(self, "_last_frame"):
             return
         frame = self._last_frame
-        os.makedirs("data", exist_ok=True)
-        p = "data/last_snap.png"
+        os.makedirs(os.path.join(BASE_DIR, "data"), exist_ok=True)
+        p = os.path.join(BASE_DIR, "data", "last_snap.png")
         cv2.imwrite(p, frame)
         self._stop_camera()
         self._run_scan(p)

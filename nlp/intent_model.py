@@ -1,3 +1,8 @@
+"""
+Módulo de procesamiento de lenguaje natural y clasificación de intenciones.
+Carga intenciones desde un archivo JSON y entrena un modelo ligero LogisticRegression + TF-IDF en tiempo de ejecución.
+"""
+
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 import numpy as np
@@ -5,20 +10,21 @@ from nlp.text_preprocess import normalize_text
 
 import json
 import os
+import logging
+from core.system_state import BASE_DIR
 
 texts = []
 labels = []
 
 try:
-    _base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    with open(os.path.join(_base, "data", "intents.json"), "r", encoding="utf-8") as f:
+    with open(os.path.join(BASE_DIR, "data", "intents.json"), "r", encoding="utf-8") as f:
         data = json.load(f)
         for intent, phrases in data.items():
             for phrase in phrases:
                 texts.append(phrase)
                 labels.append(intent)
 except Exception as e:
-    print(f"Error loading intents: {e}")
+    logging.error(f"Error loading intents: {e}")
     # Fallback minimo por si no encuentra el archivo
     texts = ["hola", "analiza esto"]
     labels = ["saludo", "imagen"]
@@ -29,7 +35,16 @@ X = vectorizer.fit_transform(texts)
 model = LogisticRegression()
 model.fit(X, labels)
 
-def detect_intent(text):
+def detect_intent(text: str) -> str:
+    """
+    Analiza una frase en lenguaje natural y predice su intención.
+    
+    Args:
+        text (str): Texto crudo introducido por el usuario.
+        
+    Returns:
+        str: Nombre de la intención detectada (ej. 'saludo', 'imagen', 'desconocido').
+    """
     clean = normalize_text(text)
     if not clean.strip():
         return "desconocido"
@@ -42,3 +57,4 @@ def detect_intent(text):
         return "desconocido"
         
     return model.classes_[np.argmax(probs)]
+

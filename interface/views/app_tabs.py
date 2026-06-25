@@ -35,7 +35,7 @@ class AppTabsMixin:
             text_color=C_ACCENT,
         ).pack(side="left")
         self.cam_badge = ctk.CTkFrame(
-            vh, fg_color="#B33939", corner_radius=10, height=22
+            vh, fg_color=C_CAM_OFF, corner_radius=10, height=22
         )
         self.cam_badge.pack(side="right")
         self.curr_cam_lbl = ctk.CTkLabel(
@@ -161,7 +161,7 @@ class AppTabsMixin:
             fg_color=C_VIOLET,
             text_color="white",
             font=ctk.CTkFont(size=14, weight="bold"),
-            hover_color="#7C3AED",
+            hover_color=C_HOVER_VIOLET,
             command=lambda: self.switch_tab("assistant"),
         ).pack(fill="x", padx=25, pady=(20, 25))
         
@@ -383,14 +383,17 @@ class AppTabsMixin:
                 return
             self._last_chat_w = w
             for lbl in self._chat_labels:
-                try:
-                    if lbl.winfo_exists():
+                if lbl.winfo_exists():
+                    try:
                         lbl.configure(wraplength=w)
-                except:
-                    pass
+                    except Exception as e:
+                        import logging
+                        logging.warning(f"Error configure wrap: {e}")
         
         # Enlazar al contenedor padre "c" en vez de al chat_view para evitar el bucle
-        c.bind("<Configure>", _update_chat_wraps)
+        if hasattr(self, "_chat_configure_id"):
+            c.unbind("<Configure>", self._chat_configure_id)
+        self._chat_configure_id = c.bind("<Configure>", _update_chat_wraps, add="+")
         
         if self.chat_messages:
             for sender, text in self.chat_messages:

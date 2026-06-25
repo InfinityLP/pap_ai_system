@@ -1,7 +1,9 @@
 import os
 import datetime
+import uuid
+import logging
 from fpdf import FPDF
-from core.system_state import SYSTEM_STATE
+from core.system_state import SYSTEM_STATE, BASE_DIR
 from reasoning.smart_response import ask_llm
 import matplotlib
 matplotlib.use('Agg')
@@ -85,7 +87,7 @@ def generate_advanced_pdf(app_name, history_items, last_preds, export_mode, file
     desc = "Este documento es un reporte generado por AetherFlora AI. Contiene el registro de objetos analizados mediante visión artificial, detallando su nivel de confianza y distribución estadística para un análisis profundo." if lang != "PT" else "Este documento é um relatório gerado pela AetherFlora AI. Contém o registo de objetos analisados por visão artificial, detalhando nível de confiança e distribuição estatística."
     pdf.multi_cell(0, 5, desc.encode('latin-1', 'replace').decode('latin-1'), align="C")
     
-    os.makedirs("data", exist_ok=True)
+    os.makedirs(os.path.join(BASE_DIR, "data"), exist_ok=True)
     
     if export_mode == "last" and last_preds:
         pdf.rect(15, 60, 180, 200, "F")
@@ -101,14 +103,14 @@ def generate_advanced_pdf(app_name, history_items, last_preds, export_mode, file
         pdf.cell(0, 10, f"Objeto Detectado: {main_obj}".encode('latin-1', 'replace').decode('latin-1'), ln=True, align="C")
         
         # Uso correcto de la imagen escaneada en tiempo real
-        img_path = SYSTEM_STATE.get("last_image_path", "data/last_snap.png")
+        img_path = SYSTEM_STATE.get("last_image_path", os.path.join(BASE_DIR, "data", "last_snap.png"))
         y_offset = 100
         if img_path and os.path.exists(img_path):
             try:
                 from PIL import Image
                 with Image.open(img_path) as im:
                     im.thumbnail((300, 200), getattr(Image, 'Resampling', Image).LANCZOS)
-                    thumb_path = "data/pdf_thumb.jpg"
+                    thumb_path = os.path.join(BASE_DIR, "data", "pdf_thumb.jpg")
                     im.save(thumb_path, "JPEG")
                 
                 # Add a stylish border behind the image
@@ -116,8 +118,8 @@ def generate_advanced_pdf(app_name, history_items, last_preds, export_mode, file
                 pdf.rect(63, 98, 84, 64, "F")
                 pdf.image(thumb_path, x=65, y=100, w=80, h=60)
                 y_offset = 180
-            except Exception:
-                pass
+            except Exception as e:
+                logging.warning(f"Error creating PDF thumbnail: {e}")
                 
         pdf.set_y(y_offset)
         pdf.set_font("Arial", size=12)
@@ -138,7 +140,7 @@ def generate_advanced_pdf(app_name, history_items, last_preds, export_mode, file
         pdf.multi_cell(0, 5, insight_text.encode('latin-1', 'replace').decode('latin-1'), align="C")
             
     elif export_mode == "all" and history_items:
-        chart_path = "data/chart.png"
+        chart_path = os.path.join(BASE_DIR, "data", "chart.png")
         has_chart = create_pie_chart(history_items, chart_path)
         if has_chart:
             pdf.image(chart_path, x=25, y=55, w=160)
@@ -189,7 +191,7 @@ def generate_advanced_pdf(app_name, history_items, last_preds, export_mode, file
     
     pdf.set_y(275)
     pdf.set_font("Arial", "I", 8)
-    pdf.cell(0, 6, f"Generado en Modo Automático - UUID: {datetime.datetime.now().timestamp()}", ln=True, align="C")
+    pdf.cell(0, 6, f"Generado en Modo Automático - UUID: {uuid.uuid4().hex[:12].upper()}", ln=True, align="C")
     pdf.cell(0, 6, f"Pag. 1/1", ln=True, align="C")
     
     pdf.output(file_path)
