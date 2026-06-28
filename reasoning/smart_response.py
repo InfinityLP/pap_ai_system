@@ -62,6 +62,7 @@ def strip_accents(s):
 # Base de Conocimiento cargada estáticamente desde JSON local
 
 IDENTITY_TRIGGERS = ["quem es", "quien eres", "who are you", "que es aetherflora", "que eres", "como te llamas"]
+STATE_TRIGGERS = ["estado", "status", "como estas"]
 GREETINGS = ["hola", "buenos dias", "hey", "olá", "bom dia"]
 
 def load_memory():
@@ -130,7 +131,10 @@ def ask_llm(query: str, context: str, lang: str) -> str:
         return "⚠️ **Error:** No has configurado tu clave API de Gemini. Por favor, añádela en la pestaña de Configuración."
             
     try:
-        import google.generativeai as genai
+        import warnings
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", category=FutureWarning)
+            import google.generativeai as genai
         genai.configure(api_key=api_key)
         
         valid_model_name = None
@@ -185,6 +189,10 @@ def generate_response(user_text: str) -> str:
             else:
                 return "🤖 Soy el **asistente inteligente de AetherFlora AI**. Fui creado para analizar frutas usando Visión Artificial y responder a tus preguntas sobre botánica y nutrición, ¡operando de forma 100% local y segura!"
 
+    for trigger in STATE_TRIGGERS:
+        if trigger in norm_text:
+            return "✅ Todos os sistemas da AetherFlora estão a funcionar corretamente." if lang == "PT" else "✅ Todos los sistemas de AetherFlora están funcionando correctamente."
+
     # 2. Context replacement (this/that → last analyzed item)
     context_words = ["este", "esta", "esto", "objeto", "fruta", "planta", "isso", "isto", "eso", "el"]
     has_context_word = any(f" {cw} " in f" {norm_text} " for cw in context_words)
@@ -199,17 +207,8 @@ def generate_response(user_text: str) -> str:
     intent = detect_intent(clean_text)
 
     # 4. Handle Intents locally
-    if intent == "desconocido":
-        if lang == "PT":
-            return "🤖 Desculpa, não tenho a certeza de ter compreendido. Podes reformular a tua pergunta ou usar outras palavras?"
-        else:
-            return "🤖 Disculpa, no estoy seguro de haber entendido. ¿Puedes reformular tu pregunta o usar otras palabras?"
-
     if intent == "saludo":
         return "👋 Olá! Como posso ajudar-te com as tuas plantas ou frutas hoje?" if lang == "PT" else "👋 ¡Hola! ¿Cómo puedo ayudarte con tus plantas o frutas hoy?"
-
-    elif intent == "estado":
-        return "✅ Todos os sistemas da AetherFlora estão a funcionar em Modo Local." if lang == "PT" else "✅ Todos los sistemas de AetherFlora están funcionando en Modo Local."
 
     elif intent == "imagen":
         if last_item:
@@ -271,7 +270,7 @@ def generate_response(user_text: str) -> str:
         # Fallback to Pollinations AI (Local LLM alternative)
         pollinations_response = ask_pollinations(user_text, last_item, "Portugués" if lang == "PT" else "Español")
         if pollinations_response:
-            ans = err_msg + f"🤖 **Local AI:** {pollinations_response}"
+            ans = f"🤖 **Local AI:** {pollinations_response}"
             memory[m_key] = ans
             save_memory(memory)
             return ans
