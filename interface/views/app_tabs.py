@@ -680,12 +680,12 @@ class AppTabsMixin:
             
         mode_om = ctk.CTkOptionMenu(
             modf,
-            values=["API (Nube)", "Local (Wikipedia)"],
+            values=["API (Gemini)", "Local (Pollinations)"],
             fg_color=C_SIDEBAR,
             button_color=C_ACCENT,
             command=toggle_ai_mode,
         )
-        mode_om.set("API (Nube)" if SYSTEM_STATE["ai_mode"] == "gemini" else "Local (Wikipedia)")
+        mode_om.set("API (Gemini)" if SYSTEM_STATE["ai_mode"] == "gemini" else "Local (Pollinations)")
         mode_om.pack(side="right", padx=20, pady=15)
         
         self._sec(m, t("report_section"))

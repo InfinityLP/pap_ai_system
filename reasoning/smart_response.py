@@ -151,44 +151,24 @@ def ask_llm(query: str, context: str, lang: str) -> str:
             valid_model_name = valid_model_name.replace("models/", "")
             
         model = genai.GenerativeModel(valid_model_name)
-        response = model.generate_content(prompt, request_options={"timeout": 8.0})
+        response = model.generate_content(prompt, request_options={"timeout": 30.0})
         return response.text
     except Exception as e:
         return f"⚠️ **Error de conexión API:**\n{str(e)}\n\nCambiando a modo local offline..."
 
-def _clean_wiki_text(summary: str) -> str:
-    """Limpieza inteligente del texto (quitar paréntesis en latín, corchetes de citas)."""
-    clean_summary = re.sub(r'\[\d+\]', '', summary) # Quitar citas [1]
-    clean_summary = re.sub(r'\s*\([^)]*\)', '', clean_summary) # Quitar paréntesis como (en latín: ...)
-    return clean_summary.strip()
-
-def get_safe_wikipedia_summary(query: str, lang: str) -> str:
-    """Busca en Wikipedia de forma segura y limpia el texto para el Asistente Local."""
-    wikipedia.set_lang(lang.lower())
+import urllib.parse
+def ask_pollinations(query: str, context: str, lang: str) -> str:
+    """Fallback to Pollinations AI for free local-like LLM response."""
+    sys_ins = f"Actúa como AetherFlora, un asistente experto en botánica creado por Gilberto Alejandro. Responde en {lang} de forma clara, precisa y profesional."
+    prompt = f"{sys_ins}\n\nContexto actual: {context}.\n\nUsuario: {query}" if context else f"{sys_ins}\n\nUsuario: {query}"
     try:
-        results = wikipedia.search(query, results=3)
-        if not results:
-            return None
-            
-        try:
-            page = wikipedia.page(results[0], auto_suggest=False)
-        except wikipedia.exceptions.DisambiguationError as e:
-            if e.options:
-                page = wikipedia.page(e.options[0], auto_suggest=False)
-            else:
-                return None
-        except wikipedia.exceptions.PageError:
-            page = wikipedia.page(results[0], auto_suggest=True)
-            
-        summary = page.summary.split('\n')[0]
-        
-        if len(summary) < 50 or "pode referir-se a" in summary or "puede referirse a" in summary:
-            return None
-            
-        return _clean_wiki_text(summary)
+        url = f"https://text.pollinations.ai/{urllib.parse.quote(prompt)}?model=openai"
+        response = requests.get(url, timeout=20.0)
+        if response.status_code == 200 and response.text:
+            return response.text.strip()
     except Exception as e:
-        logging.error(f"Wikipedia search error: {e}")
-        return None
+        logging.error(f"Pollinations search error: {e}")
+    return None
 
 def generate_response(user_text: str) -> str:
     """Main response generation pipeline with local NLP and Safe Wikipedia Fallback."""
@@ -288,34 +268,13 @@ def generate_response(user_text: str) -> str:
             else:
                 err_msg = llm_response + "\n\n"
 
-        # Fallback to Safe Wikipedia
-        wiki_search_terms = []
-        if found_plant:
-            wiki_search_terms.append(found_plant)
-        if last_item and str(last_item).strip():
-            # Clean last_item if it has extra text (like history)
-            clean_item = str(last_item).split('.')[0].strip()
-            if clean_item not in wiki_search_terms:
-                wiki_search_terms.append(clean_item)
-                
-        stopwords = [
-            "que", "es", "una", "un", "de", "para", "sirve", "la", "el", "los", "las", 
-            "como", "cuales", "son", "sobre", "informacion", "datos", "explicame",
-            "dame", "info", "o", "a", "e", "y", "por", "qué", "al", "del"
-        ]
-        keywords = [word for word in clean_text.split() if word not in stopwords]
-        search_query = " ".join(keywords)
-        
-        if search_query.strip() and search_query not in wiki_search_terms:
-            wiki_search_terms.append(search_query.strip())
-            
-        for term in wiki_search_terms:
-            wiki_summary = get_safe_wikipedia_summary(term, lang)
-            if wiki_summary:
-                ans = err_msg + f"📚 **Wikipedia:** {wiki_summary}"
-                memory[m_key] = ans
-                save_memory(memory)
-                return ans
+        # Fallback to Pollinations AI (Local LLM alternative)
+        pollinations_response = ask_pollinations(user_text, last_item, "Portugués" if lang == "PT" else "Español")
+        if pollinations_response:
+            ans = err_msg + f"🤖 **Local AI:** {pollinations_response}"
+            memory[m_key] = ans
+            save_memory(memory)
+            return ans
 
     # 8. Final graceful fallback
     fallback_txt = "🤖 Hum, não tenho essa informação na minha base de dados local, e a minha pesquisa não encontrou resultados. Podes tentar perguntar de outra forma!" if lang == "PT" else "🤖 Hmm, no tengo esa información en mi base de datos, y mi búsqueda no encontró resultados. ¡Puedes intentar preguntar de otra forma!"

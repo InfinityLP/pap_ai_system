@@ -165,7 +165,7 @@ class App(ctk.CTk, AppTabsMixin):
         model_txt = "✅ EfficientNet" if self.model else "⏳ Loading..."
         
         ai_mode = SYSTEM_STATE.get("ai_mode", "gemini")
-        ai_txt = "API" if ai_mode == "gemini" else "Local Offline"
+        ai_txt = "API" if ai_mode == "gemini" else "Local (Pollinations)"
         motor_lbl_text = f"IA: {ai_txt} | Visão: {model_txt}" if SYSTEM_STATE.get("language") == "PT" else f"IA: {ai_txt} | Visión: {model_txt}"
         
         ctk.CTkLabel(

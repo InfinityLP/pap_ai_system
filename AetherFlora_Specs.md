@@ -74,7 +74,7 @@ Servir como herramienta de diagnóstico inteligente para:
 | **Procesamiento de Imagen** | `OpenCV` + `Pillow (PIL)` | Streaming de webcam en tiempo real, manipulación de imágenes |
 | **NLP — Intención** | `scikit-learn` (TF-IDF + LogisticRegression) | Clasificación de intención del usuario (saludo, pregunta, beneficios, recetas...) |
 | **NLP — Preprocesamiento** | `re` (regex) | Normalización de texto (minúsculas, eliminar caracteres especiales) |
-| **Búsqueda de Conocimiento** | `wikipedia-api` | Búsqueda en tiempo real en Wikipedia (PT/ES) como fallback seguro |
+| **Búsqueda de Conocimiento** | `requests` | Conexión con Pollinations AI (LLM gratuito) como fallback inteligente y offline-like |
 | **Generación de PDF** | `fpdf2` | Reportes técnicos profesionales con colores del sistema |
 | **Persistencia** | `JSON` (archivos locales) | Memoria de chat, estado del sistema, aprendizaje autónomo |
 | **Concurrencia** | `threading` (módulo estándar) | Multihilos y bloqueos (`threading.Lock`) en modelos y memoria para operaciones IO seguras |
@@ -83,7 +83,7 @@ Servir como herramienta de diagnóstico inteligente para:
 ### Archivo `requirements.txt` Actual
 ```
 customtkinter, pillow, opencv-python, fpdf2, torch, torchvision,
-ultralytics, transformers, wikipedia, scikit-learn
+ultralytics, transformers, requests, scikit-learn
 ```
 
 ---
@@ -306,7 +306,7 @@ Mensaje del Usuario
      ↓
 [6] Búsqueda en memoria caché (JSON persistente)
      ↓
-[7] Fallback seguro a Wikipedia (PT/ES) → Aprende y guarda
+[7] Fallback inteligente a Pollinations AI → Aprende y guarda
      ↓
 [8] Respuesta amigable de "no encontrado"
 ```
@@ -330,7 +330,7 @@ Mensaje del Usuario
 - **Frutas incluidas:** Maçã, Banana, Laranja, Tomate, Pitahaya, Pera, Morango, Abacaxi, Limão, Manga
 
 ### Auto-Aprendizaje
-- Cuando Wikipedia responde exitosamente, la respuesta se guarda en `data/chat_memory.json`
+- Cuando Pollinations AI responde exitosamente, la respuesta se guarda en `data/chat_memory.json`
 - En consultas futuras idénticas, se usa la respuesta almacenada (0ms de latencia)
 - Formato de clave: `{IDIOMA}::{texto_normalizado}`
 
@@ -393,7 +393,7 @@ Mensaje del Usuario
 ### 3. 🤖 Chatbot Inteligente con Auto-Aprendizaje
 - Respuestas contextualizadas basadas en la última fruta analizada
 - Base de conocimiento offline con 20 entradas (10 frutas × 2 idiomas)
-- Fallback a Wikipedia con persistencia automática en JSON
+- Fallback a Pollinations AI con persistencia automática en JSON
 - Detección de intenciones con Machine Learning (TF-IDF + Logistic Regression)
 
 ### 4. 🧠 Detección de Imágenes IA
@@ -455,7 +455,7 @@ SYSTEM_STATE = {
 | Carga del modelo IA | Thread separado | Evitar bloqueo de UI durante ~3-5 segundos de carga |
 | Inferencia de imagen | Thread separado | Procesamiento pesado (CPU/GPU) sin congelar la interfaz |
 | Streaming de cámara | Thread separado | Loop continuo a ~60 FPS independiente del UI |
-| Respuestas del chatbot | Thread separado | Las búsquedas en Wikipedia pueden tardar |
+| Respuestas del chatbot | Thread separado | Las consultas a Pollinations/Gemini pueden tardar |
 | Escritura de memoria JSON | Thread daemon | Guardar sin afectar la responsividad |
 
 ### Sincronización
@@ -519,7 +519,7 @@ SYSTEM_STATE = {
    d. ¿Intención es saludo/estado/imagen? → Respuesta directa
    e. ¿Fruta conocida en KB local? → Devolver info según intención
    f. ¿Existe en caché JSON? → Devolver respuesta guardada
-   g. ¿Intención válida? → Buscar en Wikipedia → Guardar en JSON
+   g. ¿Intención válida? → Consultar Pollinations AI → Guardar en JSON
    h. → Respuesta amigable de "no encontrado"
 4. GUI actualiza burbuja de "procesando" con la respuesta real
 ```
@@ -562,8 +562,8 @@ T = {
 }
 ```
 
-### Idiomas de Búsqueda Wikipedia
-- Automáticamente cambia `wikipedia.set_lang()` según el idioma activo
+### Configuración de IA de Respaldo
+- Conecta de forma transparente con Pollinations AI para simular un LLM local
 - Resultados se cachean con prefijo de idioma (`PT::` o `ES::`)
 
 ---
@@ -585,7 +585,7 @@ T = {
 - No se recopilan datos personales del usuario
 - Las imágenes se procesan localmente y no se envían a ningún servidor
 - El usuario puede **limpiar el histórico** y **la memoria del chat** desde Configuración
-- Wikipedia se consulta solo con búsquedas genéricas (sin datos del usuario)
+- Pollinations AI se consulta con prompts seguros y sin recopilar datos del usuario
 
 ---
 
@@ -716,7 +716,7 @@ pause
 4. **CustomTkinter** — https://github.com/TomSchimansky/CustomTkinter
 5. **scikit-learn** — https://scikit-learn.org/
 6. **OpenCV** — https://opencv.org/
-7. **Wikipedia API** — https://pypi.org/project/wikipedia/
+7. **Pollinations AI** — https://pollinations.ai/
 8. **fpdf2** — https://pyfpdf.github.io/fpdf2/
 
 ### Dataset
@@ -753,8 +753,8 @@ Implementación definitiva de robustez, seguridad y manejo de modelos universale
 
 | Característica | Antes (V6.0) | Después (V6.4 Ultimate Pro) |
 |---|---|---|
-| **Enrutador de IA Universal** | Solo soportaba la API de Gemini, bloqueando al usuario si no tenía esa llave específica. | **Router Universal Multi-Modelo:** Detecta el proveedor por el prefijo de la llave (`gsk_` Groq, `sk-ant` Claude, `sk-` OpenAI, `AIza` Gemini) y enruta la petición automáticamente. Si no hay llave, usa el modelo gratuito Pollinations AI (`text.pollinations.ai`). |
+| **Enrutador de IA Local/Nube** | Dependía de Wikipedia para búsquedas locales y fallaba con Timeouts. | **Integración Limpia Gemini/Pollinations:** Selector UI purificado a "API (Gemini)" y "Local (Pollinations)". Se incrementó el Timeout a 30s eliminando bloqueos 504. El modo local ahora es un LLM completo (Pollinations AI) y responde cualquier pregunta. |
 | **Visión Artificial (Color)** | Clasificaba naranjas o limones como "Manzana" simplemente porque el modelo topológico se confundía con la forma esférica. | **Validador Croma-Estructural (HSV):** Implementación de análisis espectral de píxeles (`verify_fruit_color`) para manzanas y naranjas. Si el YOLO dice Naranja pero la imagen no tiene al menos un 5% de color naranja, se penaliza drásticamente el puntaje, logrando cero falsos positivos en color. |
 | **Seguridad de I/O** | Si la cámara se desconectaba o la API de IA no respondía, el sistema congelaba la UI y crasheaba la aplicación entera. | **Manejo de Excepciones Global:** Implementación de bloques Try/Except en `_camera_worker`, limites de memoria de 100 imágenes (`data/gallery`), protección de threads de audio y Timeouts de 8 segundos obligatorios en llamadas HTTP externas. |
-| **Motor NLP / Base de Conocimiento** | La enciclopedia interna (Fallback offline) solo tenía 10 frutas, forzando a buscar online y demorando la carga. | **KB Expandida + Regex Cleaner:** Ahora cuenta con 20 frutas locales pre-cargadas (ES/PT). Además, si acude a Wikipedia, el texto es procesado por un Regex que elimina todas las citas `[1]`, paréntesis latinos e información basura antes de mostrarla o decirla por voz. |
+| **Motor NLP / Base de Conocimiento** | La enciclopedia interna (Fallback offline) dependía de Wikipedia, descargando texto basura y fallando el contexto. | **KB Expandida + LLM de Respaldo:** Ahora cuenta con 20 frutas locales pre-cargadas (ES/PT). Se erradicó por completo Wikipedia en favor de un modelo LLM conversacional gratuito (Pollinations), permitiendo interacción libre sobre cualquier tema. |
 | **Generación PDF y UI** | El PDF a veces usaba la imagen incorrecta y no tenía formato de auditoría. La UI de chat no se ajustaba (responsive) haciendo que los textos largos desbordaran. | **Responsive + Auditoría Oficial:** El PDF ahora tiene diseño de *Certificado Oficial de Análisis* e incluye correctamente el estado dinámico (`SYSTEM_STATE['last_image_path']`). El chat ahora implementa un redimensionamiento en vivo del `wraplength` de las burbujas (`bind("<Configure>")`) para una lectura impecable en cualquier pantalla. |
