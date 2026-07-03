@@ -101,7 +101,7 @@ def save_memory(memory):
                 
     threading.Thread(target=_write_to_disk, args=(mem_copy,), daemon=True).start()
 
-def ask_llm(query: str, context: str, lang: str) -> str:
+def ask_llm(query: str, context: str, lang: str, image_path: str = None) -> str:
     """Interroga a las APIs Universales o usa Pollinations como fallback gratuito."""
     ai_mode = SYSTEM_STATE.get("ai_mode", "gemini")
     if ai_mode == "local":
@@ -113,19 +113,28 @@ def ask_llm(query: str, context: str, lang: str) -> str:
             from dotenv import load_dotenv
             load_dotenv()
             api_key = os.getenv("GEMINI_API_KEY", "").strip()
-            if not api_key and os.path.exists("data/api_key.txt"):
-                with open("data/api_key.txt", "r") as f:
-                    api_key = f.read().strip()
+            if not api_key and os.path.exists("data/config.json"):
+                with open("data/config.json", "r") as f:
+                    import json
+                    data = json.load(f)
+                    api_key = data.get("gemini_api_key", "").strip()
             if api_key:
                 SYSTEM_STATE["gemini_api_key"] = api_key
         except Exception as e:
             logging.error(f"Error loading Gemini API key: {e}")
             
-    sys_ins = f"Actúa como AetherFlora, un asistente experto en botánica creado por Gilberto Alejandro. Responde en {lang} de forma clara, precisa y profesional."
+    sys_ins = f"Actúa como AetherFlora, un asistente experto en botánica creado por Gilberto Alejandro. Responde en {lang} de forma clara, precisa y profesional. Si te hacen una pregunta sobre una imagen y tienes la imagen disponible, úsala para responder y observar lo que contiene, sin importar la pregunta."
     if context:
-        prompt = f"{sys_ins}\n\nContexto actual: {context}.\n\nUsuario: {query}"
+        prompt_text = f"{sys_ins}\n\nContexto actual (resultado de detección local previa): {context}.\n\nUsuario: {query}"
     else:
-        prompt = f"{sys_ins}\n\nUsuario: {query}"
+        prompt_text = f"{sys_ins}\n\nUsuario: {query}"
+        
+    prompt = [prompt_text]
+    if image_path and os.path.exists(image_path):
+        try:
+            prompt.append(Image.open(image_path))
+        except Exception as e:
+            logging.error(f"Error loading image for Gemini: {e}")
 
     if not api_key:
         return "⚠️ **Error:** No has configurado tu clave API de Gemini. Por favor, añádela en la pestaña de Configuración."
@@ -137,22 +146,28 @@ def ask_llm(query: str, context: str, lang: str) -> str:
             import google.generativeai as genai
         genai.configure(api_key=api_key)
         
+        models = [m.name for m in genai.list_models() if 'generateContent' in m.supported_generation_methods]
+        
         valid_model_name = None
-        for m in genai.list_models():
-            if 'generateContent' in m.supported_generation_methods:
-                if 'gemini' in m.name and 'vision' not in m.name:
-                    valid_model_name = m.name
+        if len(prompt) > 1: # We have an image
+            for preferred in ['models/gemini-1.5-flash', 'models/gemini-1.5-pro', 'models/gemini-pro-vision']:
+                if preferred in models:
+                    valid_model_name = preferred.replace('models/', '')
                     break
+        
         if not valid_model_name:
-            for m in genai.list_models():
-                if 'generateContent' in m.supported_generation_methods:
-                    valid_model_name = m.name
+            for preferred in ['models/gemini-1.5-flash', 'models/gemini-pro', 'models/gemini-1.0-pro']:
+                if preferred in models:
+                    valid_model_name = preferred.replace('models/', '')
                     break
+            if not valid_model_name:
+                for m in models:
+                    if 'gemini' in m:
+                        valid_model_name = m.replace('models/', '')
+                        break
+        
         if not valid_model_name:
-            return "⚠️ **Error:** Tu clave API no tiene acceso a modelos de texto."
-            
-        if valid_model_name.startswith("models/"):
-            valid_model_name = valid_model_name.replace("models/", "")
+            return "⚠️ **Error:** Tu clave API no tiene acceso a modelos compatibles."
             
         model = genai.GenerativeModel(valid_model_name)
         response = model.generate_content(prompt, request_options={"timeout": 30.0})
@@ -197,11 +212,24 @@ def generate_response(user_text: str) -> str:
     context_words = ["este", "esta", "esto", "objeto", "fruta", "planta", "isso", "isto", "eso", "el"]
     has_context_word = any(f" {cw} " in f" {norm_text} " for cw in context_words)
     
-    if last_item and has_context_word:
-        # Just replace the context word with the actual item for better KB matching
-        for cw in context_words:
-            norm_text = norm_text.replace(cw, strip_accents(last_item.lower()))
-            clean_text = clean_text.replace(cw, last_item.lower())
+    if last_item:
+        try:
+            with open(os.path.join(BASE_DIR, "data", "translations.json"), "r", encoding="utf-8") as f:
+                es_to_pt = json.load(f)
+        except Exception as e:
+            logging.error(f"Error loading translations: {e}")
+            es_to_pt = {}
+            
+        if lang == "PT":
+            last_item_translated = es_to_pt.get(last_item.lower(), last_item.lower())
+        else:
+            last_item_translated = last_item.lower()
+            
+        if has_context_word:
+            # Just replace the context word with the actual item for better KB matching
+            for cw in context_words:
+                norm_text = norm_text.replace(cw, strip_accents(last_item_translated))
+                clean_text = clean_text.replace(cw, last_item_translated)
 
     # 3. Use NLP Intent Model to classify what the user wants
     intent = detect_intent(clean_text)
@@ -209,15 +237,6 @@ def generate_response(user_text: str) -> str:
     # 4. Handle Intents locally
     if intent == "saludo":
         return "👋 Olá! Como posso ajudar-te com as tuas plantas ou frutas hoje?" if lang == "PT" else "👋 ¡Hola! ¿Cómo puedo ayudarte con tus plantas o frutas hoy?"
-
-    elif intent == "imagen":
-        if last_item:
-            model, classes = load_model()
-            results = vision_predict_image(model, classes, SYSTEM_STATE.get('last_image_path'))
-            if results:
-                names = [f"{r[0]} ({int(r[1]*100)}%)" for r in results]
-                return f"🔎 Detectei: **{', '.join(names)}** na última imagem." if lang == "PT" else f"🔎 He detectado: **{', '.join(names)}** en la última imagen."
-        return "📸 Por favor, analisa uma imagem primeiro no painel principal." if lang == "PT" else "📸 Por favor, analiza una imagen primero en el panel principal."
 
     # 5. Local Knowledge Base Search (Beneficios, Recetas, etc)
     # Check if the query contains a known plant
@@ -245,8 +264,9 @@ def generate_response(user_text: str) -> str:
     if m_key in memory:
         return memory[m_key]
 
+    err_msg = ""
     # 7. Use Generative AI (Gemini) for complex questions
-    if intent not in ["saludo", "estado", "imagen"]:
+    if intent not in ["saludo", "estado"]:
         
         # Check if user is asking for history/summary
         history = SYSTEM_STATE.get("history", [])
@@ -255,8 +275,7 @@ def generate_response(user_text: str) -> str:
             last_item = f"{last_item}. Historial completo de escaneos: {hist_str}"
             
         # Attempt LLM first
-        llm_response = ask_llm(user_text, last_item, "Portugués" if lang == "PT" else "Español")
-        err_msg = ""
+        llm_response = ask_llm(user_text, last_item, "Portugués" if lang == "PT" else "Español", SYSTEM_STATE.get('last_image_path'))
         
         if llm_response:
             if not llm_response.startswith("⚠️ **Error"):
@@ -276,7 +295,32 @@ def generate_response(user_text: str) -> str:
             return ans
 
     # 8. Final graceful fallback
-    fallback_txt = "🤖 Hum, não tenho essa informação na minha base de dados local, e a minha pesquisa não encontrou resultados. Podes tentar perguntar de outra forma!" if lang == "PT" else "🤖 Hmm, no tengo esa información en mi base de datos, y mi búsqueda no encontró resultados. ¡Puedes intentar preguntar de otra forma!"
+    if intent == "imagen":
+        if last_item:
+            model, classes = load_model()
+            results = vision_predict_image(model, classes, SYSTEM_STATE.get('last_image_path'))
+            if results:
+                try:
+                    with open(os.path.join(BASE_DIR, "data", "translations.json"), "r", encoding="utf-8") as f:
+                        es_to_pt = json.load(f)
+                except Exception as e:
+                    logging.error(f"Error loading translations: {e}")
+                    es_to_pt = {}
+                    
+                names = []
+                for r in results:
+                    class_name = r[0].lower()
+                    if lang == "PT":
+                        class_name = es_to_pt.get(class_name, class_name)
+                    names.append(f"{class_name} ({int(r[1]*100)}%)")
+                
+                fallback_txt = f"🔎 Detectei: **{', '.join(names)}** na última imagem." if lang == "PT" else f"🔎 He detectado: **{', '.join(names)}** en la última imagen."
+            else:
+                fallback_txt = "🤖 Não consegui identificar a imagem com a análise local." if lang == "PT" else "🤖 No pude identificar la imagen con el análisis local."
+        else:
+            fallback_txt = "📸 Por favor, analisa uma imagem primeiro no painel principal." if lang == "PT" else "📸 Por favor, analiza una imagen primero en el panel principal."
+    else:
+        fallback_txt = "🤖 Hum, não tenho essa informação na minha base de dados local, e a minha pesquisa não encontrou resultados. Podes tentar perguntar de outra forma!" if lang == "PT" else "🤖 Hmm, no tengo esa información en mi base de datos, y mi búsqueda no encontró resultados. ¡Puedes intentar preguntar de otra forma!"
     
     if err_msg:
         return err_msg + fallback_txt

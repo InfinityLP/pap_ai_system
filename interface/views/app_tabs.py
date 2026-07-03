@@ -554,8 +554,29 @@ class AppTabsMixin:
             border_color=C_BORDER,
         )
         scroll.pack(fill="both", expand=True, padx=10, pady=10)
+
+        # GDPR Banner
+        gdpr_frame = ctk.CTkFrame(
+            scroll, 
+            fg_color="#1F2933", 
+            corner_radius=15, 
+            border_width=1, 
+            border_color="#4CAF50"
+        )
+        gdpr_frame.pack(fill="x", padx=40, pady=(20, 0))
+        
+        gdpr_text = "🛡️ Este apartado cumple con los criterios del RGPD para la protección de tus datos." if SYSTEM_STATE.get('language') == "ES" else "🛡️ Esta seção cumpre os critérios do RGPD para proteção de dados."
+        
+        gdpr_label = ctk.CTkLabel(
+            gdpr_frame,
+            text=gdpr_text,
+            font=ctk.CTkFont(size=13, weight="bold"),
+            text_color="#4CAF50"
+        )
+        gdpr_label.pack(pady=12, padx=20)
+
         m = ctk.CTkFrame(scroll, fg_color="transparent")
-        m.pack(pady=30, padx=40, fill="both")
+        m.pack(pady=20, padx=40, fill="both")
         self._sec(m, t("lang_section"))
         lf = ctk.CTkFrame(m, fg_color=C_BG, corner_radius=15)
         lf.pack(fill="x", pady=(5, 15))
@@ -856,41 +877,7 @@ class AppTabsMixin:
         ts_frame = ctk.CTkFrame(bg, fg_color="transparent")
         ts_frame.pack(anchor="e", padx=14, pady=(0, 6))
         
-        if not thinking:
-            def _play_audio(t=text):
-                from reasoning.voice_engine import speak_text
-                import threading
-                threading.Thread(target=speak_text, args=(t,), daemon=True).start()
-                
-            def _stop_audio():
-                from reasoning.voice_engine import stop_audio
-                stop_audio()
-            
-            ctk.CTkButton(
-                ts_frame,
-                text="🔊",
-                width=24,
-                height=24,
-                corner_radius=12,
-                fg_color="transparent",
-                text_color=C_ACCENT,
-                font=ctk.CTkFont(size=12),
-                hover_color=C_BORDER,
-                command=_play_audio
-            ).pack(side="left", padx=(0, 2))
-            
-            ctk.CTkButton(
-                ts_frame,
-                text="⏹️",
-                width=24,
-                height=24,
-                corner_radius=12,
-                fg_color="transparent",
-                text_color=C_WARN,
-                font=ctk.CTkFont(size=10),
-                hover_color=C_BORDER,
-                command=_stop_audio
-            ).pack(side="left", padx=(0, 5))
+        pass
 
         ts = ctk.CTkLabel(
             ts_frame,

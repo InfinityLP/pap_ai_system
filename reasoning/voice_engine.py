@@ -1,12 +1,10 @@
 import pyttsx3
-import threading
+import multiprocessing
 import queue
 
-_audio_queue = queue.Queue()
-_worker_started = False
+_current_process = None
 
-def _audio_worker():
-    # En Windows, inicializar COM en este hilo es requerido por pyttsx3
+def _audio_worker(text, lang):
     try:
         import pythoncom
         pythoncom.CoInitialize()
@@ -15,51 +13,56 @@ def _audio_worker():
 
     try:
         engine = pyttsx3.init()
-        engine.setProperty('rate', 150)
+        engine.setProperty('rate', 145)  # Slightly slower for better naturalness
         engine.setProperty('volume', 0.9)
         
         voices = engine.getProperty('voices')
+        selected_voice = None
+        
         for voice in voices:
-            if 'spanish' in voice.name.lower() or 'es_es' in voice.id.lower() or 'es-mx' in voice.id.lower() or 'portuguese' in voice.name.lower() or 'pt' in voice.id.lower() or 'brazil' in voice.name.lower():
-                engine.setProperty('voice', voice.id)
-                break
-    except Exception:
-        engine = None
+            v_id = voice.id.lower()
+            v_name = voice.name.lower()
+            if lang == "PT":
+                if 'pt-pt' in v_id or 'portugal' in v_name:
+                    selected_voice = voice.id
+                    break
+                elif 'portuguese' in v_name or 'pt' in v_id or 'brazil' in v_name:
+                    selected_voice = voice.id
+            else:
+                if 'es-es' in v_id or 'spanish' in v_name or 'es-mx' in v_id:
+                    selected_voice = voice.id
+                    break
+                    
+        if selected_voice:
+            engine.setProperty('voice', selected_voice)
 
-    while True:
-        text = _audio_queue.get()
-        if text is None:
-            break
-        try:
-            if engine:
-                engine.say(text)
-                engine.runAndWait()
-        except Exception as e:
-            print(f"TTS Error: {e}")
-        finally:
-            _audio_queue.task_done()
+        engine.say(text)
+        engine.runAndWait()
+    except Exception as e:
+        print(f"TTS Error: {e}")
 
 def speak_text(text):
-    global _worker_started
+    global _current_process
+    
+    from core.system_state import SYSTEM_STATE
+    lang = SYSTEM_STATE.get("language", "PT")
+    
     if not text:
         return
     
     # Limpiar el texto de Markdown
     clean_text = text.replace('*', '').replace('#', '').replace('_', '').replace('`', '')
     
-    if not _worker_started:
-        threading.Thread(target=_audio_worker, daemon=True).start()
-        _worker_started = True
-        
-    _audio_queue.put(clean_text)
+    # Detener el audio previo si está sonando
+    stop_audio()
+    
+    _current_process = multiprocessing.Process(target=_audio_worker, args=(clean_text, lang))
+    _current_process.daemon = True
+    _current_process.start()
 
 def stop_audio():
-    # Vaciar la cola. Detener runAndWait() desde otro hilo en Windows causa crashes.
-    while not _audio_queue.empty():
-        try:
-            _audio_queue.get_nowait()
-            _audio_queue.task_done()
-        except Exception as e:
-            import logging
-            logging.debug(f"Audio queue clear exception: {e}")
-            pass
+    global _current_process
+    if _current_process is not None and _current_process.is_alive():
+        _current_process.terminate()
+        _current_process.join()
+        _current_process = None

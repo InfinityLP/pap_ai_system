@@ -170,12 +170,32 @@ def load_model():
                 logging.error(f"Error loading YOLO: {e}")
 
         if _efficient_model is None:
-            weights = models.EfficientNet_B0_Weights.IMAGENET1K_V1
-            model = models.efficientnet_b0(weights=weights)
-            model.to(DEVICE)
-            model.eval()
-            _efficient_model = model
-            _efficient_classes = weights.meta["categories"]
+            ckpt_path = os.path.join(BASE_DIR, "vision", "checkpoint.pth")
+            if os.path.exists(ckpt_path):
+                try:
+                    import torch.nn as nn
+                    ckpt = torch.load(ckpt_path, map_location=DEVICE)
+                    model = models.mobilenet_v2(weights=None)
+                    num_ftrs = model.classifier[1].in_features
+                    num_classes = len(ckpt["classes"])
+                    model.classifier[1] = nn.Linear(num_ftrs, num_classes)
+                    model.load_state_dict(ckpt["model"])
+                    model.to(DEVICE)
+                    model.eval()
+                    _efficient_model = model
+                    _efficient_classes = ckpt["classes"]
+                    logging.info("Loaded custom checkpoint.pth successfully.")
+                except Exception as e:
+                    logging.error(f"Failed to load custom checkpoint.pth: {e}")
+            
+            if _efficient_model is None:
+                logging.info("Falling back to default EfficientNet")
+                weights = models.EfficientNet_B0_Weights.IMAGENET1K_V1
+                model = models.efficientnet_b0(weights=weights)
+                model.to(DEVICE)
+                model.eval()
+                _efficient_model = model
+                _efficient_classes = weights.meta["categories"]
             
         return _efficient_model, _efficient_classes
 
