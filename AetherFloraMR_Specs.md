@@ -25,7 +25,7 @@
 
 ### 2.3. Inteligencia Artificial (Modelo Híbrido)
 *   **Modo Online Robusto (Principal):**
-    *   **Vision AI:** Modelo alojado en la nube altamente escalable (basado en arquitecturas avanzadas o fine-tuning de YOLOv8/ViT) para identificación de especies, plagas, y estados de maduración.
+    *   **Vision AI:** Modelo alojado en la nube altamente escalable (basado en arquitecturas Open Source 100% libres para uso comercial como YOLOX o EfficientDet) para identificación de especies, plagas, y estados de maduración con precisión de vanguardia.
     *   **LLM (Chatbot):** Conexión a modelos de vanguardia (ej. OpenAI GPT-4o, Google Gemini o Anthropic Claude) a través de API para proporcionar respuestas expertas, detalladas y contextuales.
 *   **Modo Offline ("Paquete de Supervivencia Botánica"):**
     *   **Vision AI:** Modelo cuantizado e incrustado (TensorFlow Lite o CoreML) en el dispositivo.
@@ -48,16 +48,16 @@ Para pasar a un entorno comercial, es crucial respetar las licencias del softwar
 
 ### 4.1. Frameworks y Librerías de Código
 *   **Flutter & Dart:** Licencia BSD 3-Clause (Permite uso comercial sin restricciones).
-*   **YOLOv8 (Ultralytics):** **¡ATENCIÓN!** La licencia de YOLOv8 es AGPL-3.0. Si se usa en un entorno comercial (como backend propietario), se requiere adquirir una **Licencia Comercial (Enterprise)** de Ultralytics, o bien utilizar modelos de visión alternativos con licencia Apache 2.0 / MIT (como MobileNetV3, EfficientNet o YOLO-NAS en ciertas condiciones).
+*   **Vision AI (YOLOX / EfficientDet):** Licencia Apache 2.0 (Permite uso comercial libre, modificación y distribución sin costo). Estos modelos reemplazarán al actual YOLOv8 (el cual es AGPL-3.0 y requiere pago para uso comercial privado), asegurando así que el núcleo de la IA visual sea totalmente gratuito para tu negocio. Además, arquitecturas como YOLOX igualan o superan la precisión y velocidad de la familia YOLO tradicional.
 *   **Supabase:** Licencia Apache 2.0 (Permite uso comercial libre).
 *   **TensorFlow Lite / PyTorch Mobile:** Licencia Apache 2.0 / BSD (Uso comercial libre).
 *   **llama.cpp:** Licencia MIT (Uso comercial libre).
 
 ### 4.2. Modelos de Lenguaje (LLMs)
 *   **APIs Cloud (Gemini, OpenAI):** Se pagan por uso (Pay-as-you-go). Sus términos comerciales prohíben usar los outputs para entrenar otros modelos de IA que compitan directamente con ellos, pero su integración en apps está permitida.
-*   **LLM Locales (Phi-3, Llama-3):**
+*   **LLM Locales (Phi-3, Qwen 2, Mistral):**
     *   *Phi-3-mini (Microsoft):* Licencia MIT (Totalmente libre para comercialización).
-    *   *Llama-3 (Meta):* Licencia Llama 3 Community (Permite uso comercial siempre y cuando la app no tenga más de 700 millones de usuarios activos mensuales).
+    *   *Qwen 2 / Mistral v0.3:* Licencia Apache 2.0 (Modelos extremadamente potentes, precisos y totalmente libres para comercialización sin límites ocultos ni restricciones de usuarios).
 
 ### 4.3. Datasets (Fine-Tuning)
 *   Las imágenes para re-entrenar los modelos deben provenir de fuentes que permitan el uso comercial (ej. imágenes de dominio público, CC BY 4.0). Datos de *iNaturalist* bajo licencias CC BY-NC (Non-Commercial) **no pueden ser usados** para el modelo comercial a menos que se obtenga permiso de los autores.
